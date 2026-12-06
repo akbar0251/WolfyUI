@@ -23,6 +23,9 @@ local Window = WolfyUI:CreateWindow({
 Window:Tag({ Title = "Premium | v0.1", Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
 Window:Tag({ Title = "Executor: " .. tostring(ExecutorName), Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
 
+-- Open button bawaan dimatikan; floating toggle custom 44x44 (di kiri layar) yang dipakai.
+Window:EditOpenButton({ Enabled = false })
+
 local MainTab = Window:Tab({ Title = "Main", Icon = "home" })
 local PlayerTab = Window:Tab({ Title = "Player", Icon = "user" })
 
@@ -57,3 +60,6 @@ FarmSec:Input({
         print("Height:", val)
     end,
 })
+
+WolfyUI:SetTheme("dark")
+MainTab:Select()

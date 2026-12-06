@@ -22,6 +22,9 @@ local Window = WolfyUI:CreateWindow({
     BackgroundImageTransparency = 0.65,
     SideBarWidth                = 165,
     HideSearchBar               = false,
+    -- Opsional (default persis template):
+    -- MinSize = Vector2.new(460, 290), MaxSize = Vector2.new(860, 560),
+    -- Resizable = true, ScrollBarEnabled = true, Theme = "Dark",
 })
 ```
 
@@ -63,13 +66,18 @@ WolfyUI:Notify({ Title = "Auto RideGO", Content = "Aktif", Duration = 2 })
 Window:Toggle()  -- buka/tutup
 Window:Open()
 Window:Close()
+
+-- Persis urutan akhir template:
+Window:EditOpenButton({ Enabled = false }) -- floating toggle custom yang dipakai
+WolfyUI:SetTheme("dark")
+MainTab:Select()
 ```
 
 Icon tab bisa glyph (`home`, `settings`, `star`, `play`, `bolt`, `user`, `fish`) atau gambar `rbxassetid://...`.
 
 ## Fitur UI
 
-- Window glass transparan (background image `0.65`), bisa di-drag dari topbar, tombol minimize
+- Window glass transparan (background image `0.65`), bisa di-drag dari topbar, diresize dari pojok kanan bawah (`MinSize 460x290` / `MaxSize 860x560`, bisa dimatikan via `Resizable = false`), tombol minimize
 - Pill topbar manual lewat `Window:Tag` (radius 999, warna bebas)
 - Sidebar 165px dengan search bar yang memfilter elemen (`HideSearchBar` untuk menyembunyikan)
 - Section collapsible (borderless, gaya WindUI)

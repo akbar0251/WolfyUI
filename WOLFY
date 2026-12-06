@@ -7,8 +7,8 @@
     UI muncul setelah WolfyUI:CreateWindow(cfg) dipanggil. Contoh lengkap di example.lua.
 ]]
 
-local Players   = game:GetService("Players")
 local CoreGui   = game:GetService("CoreGui")
+local TweenSvc  = game:GetService("TweenService")
 local UserInput = game:GetService("UserInputService")
 
 local IsMobile = UserInput.TouchEnabled and not UserInput.KeyboardEnabled and not UserInput.MouseEnabled
@@ -28,6 +28,11 @@ local CONFIG = {
     ToggleName             = "WolfyIconToggle",
     GuiName                = "WolfyUI",
     SideBarWidth           = 165,
+    MinSize                = Vector2.new(460, 290),
+    MaxSize                = Vector2.new(860, 560),
+    Theme                  = "Dark",
+    Resizable              = true,
+    ScrollBarEnabled       = true,
 }
 
 local C = {
@@ -46,16 +51,6 @@ local FB, FM, FR = Enum.Font.GothamBold, Enum.Font.GothamMedium, Enum.Font.Gotha
 
 -- Icon tab: pakai "rbxassetid://..." utk gambar asli, atau nama di bawah ini.
 local ICONS = { home = "⌂", settings = "⚙", star = "★", play = "▶", bolt = "⚡", user = "●", fish = "◉" }
-
--- Executor (cuma utk pill topbar, aman kalau executor tidak support)
-local ExecutorName = "Unknown"
-pcall(function()
-    if identifyexecutor then
-        local n = identifyexecutor()
-        if n and n ~= "" then ExecutorName = tostring(n) end
-    end
-end)
-if #ExecutorName > 20 then ExecutorName = ExecutorName:sub(1, 20) .. "…" end
 
 -- ===== helpers mini (ini yang bikin code pendek, bukan copy-paste Instance.new) =====
 local function new(cls, props, parent)
@@ -177,6 +172,12 @@ function WolfyUI:Notify(cfgN)
     return card
 end
 
+-- Satu-satunya tema: dark glass. Dipanggil di akhir script seperti template: WolfyUI:SetTheme("dark")
+function WolfyUI:SetTheme(theme)
+    CONFIG.Theme = theme
+    return true
+end
+
 function WolfyUI:CreateWindow(cfg)
     cfg = cfg or {}
     for k, v in pairs(cfg) do CONFIG[k] = v end
@@ -240,6 +241,10 @@ function WolfyUI:CreateWindow(cfg)
         layout(f, Enum.FillDirection.Horizontal, 0, Enum.HorizontalAlignment.Center)
         local l = txt(f, text, 11, FM, C.text)
         l.AutomaticSize = Enum.AutomaticSize.XY; l.Size = UDim2.fromScale(1, 1); l.TextXAlignment = Enum.TextXAlignment.Center
+        return {
+            SetTitle = function(_, t) l.Text = t or "" end,
+            SetColor = function(_, c) f.BackgroundColor3 = c end,
+        }
     end
     -- Pill topbar dibuat manual lewat Window:Tag({...}) — tidak ada pill otomatis.
 
@@ -274,7 +279,7 @@ function WolfyUI:CreateWindow(cfg)
 
     local TabScroll = new("ScrollingFrame", {
         Size = UDim2.new(1, 0, 1, -42), BackgroundTransparency = 1, BorderSizePixel = 0,
-        ScrollBarThickness = 3, ScrollBarImageTransparency = 0.5, ScrollBarImageColor3 = C.sub,
+        ScrollBarThickness = (CONFIG.ScrollBarEnabled == false) and 0 or 3, ScrollBarImageTransparency = 0.5, ScrollBarImageColor3 = C.sub,
         CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = SideBar,
     })
     layout(TabScroll, Enum.FillDirection.Vertical, 4); TabScroll.LayoutOrder = 2
@@ -290,10 +295,12 @@ function WolfyUI:CreateWindow(cfg)
         local order = 0
         local box = new("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0),
-            BackgroundColor3 = C.box, BackgroundTransparency = 0.15, BorderSizePixel = 0, Parent = inner,
+            BackgroundColor3 = C.box, BackgroundTransparency = (cfg.Box == false) and 1 or 0.15, BorderSizePixel = 0, Parent = inner,
         })
         box.LayoutOrder = #inner:GetChildren() -- layout di inner mengurutkan dari LayoutOrder
-        corner(box, 10); stroke(box, C.stroke, 0.6, 1); layout(box, Enum.FillDirection.Vertical, 0)
+        corner(box, 10)
+        if cfg.BoxBorder == true then stroke(box, C.stroke, 0.6, 1) end -- default template: BoxBorder=false = tanpa border
+        layout(box, Enum.FillDirection.Vertical, 0)
 
         local opened = cfg.Opened == true
         local header = new("TextButton", {
@@ -453,7 +460,15 @@ function WolfyUI:CreateWindow(cfg)
             local d = txt(f, cfgE.Text or cfgE.Desc or "", 12, FR, C.sub)
             d.AutomaticSize = Enum.AutomaticSize.Y; d.Size = UDim2.new(1, 0, 0, 0); d.TextWrapped = true; d.LayoutOrder = 2
             if cfgE.Title then table.insert(searchable, { obj = f, title = cfgE.Title:lower() }) end
-            return f
+            return {
+                Instance = f,
+                Set = function(_, cfgP)
+                    if cfgP.Title then t.Text = cfgP.Title end
+                    local v = cfgP.Text or cfgP.Desc
+                    if v then d.Text = v end
+                end,
+                SetDesc = function(_, s) d.Text = s or "" end,
+            }
         end
 
         return sec
@@ -467,6 +482,7 @@ function WolfyUI:CreateWindow(cfg)
             BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = TabScroll,
         })
         btn.LayoutOrder = #tabs + 1; corner(btn, 8)
+        if cfg.Border == true then stroke(btn, C.stroke, 0.55, 1) end -- default template: Border=false
         local iconLbl, titleX = nil, 12
         if type(cfg.Icon) == "string" and cfg.Icon:sub(1, 13) == "rbxassetid://" then
             new("ImageLabel", {
@@ -486,7 +502,7 @@ function WolfyUI:CreateWindow(cfg)
 
         local page = new("ScrollingFrame", {
             Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false,
-            ScrollBarThickness = 3, ScrollBarImageTransparency = 0.5, ScrollBarImageColor3 = C.sub,
+            ScrollBarThickness = (CONFIG.ScrollBarEnabled == false) and 0 or 3, ScrollBarImageTransparency = 0.5, ScrollBarImageColor3 = C.sub,
             CanvasSize = UDim2.fromOffset(0, 0), AutomaticCanvasSize = Enum.AutomaticSize.Y, Parent = Content,
         })
         local inner = new("Frame", {
@@ -500,17 +516,48 @@ function WolfyUI:CreateWindow(cfg)
         btn.Activated:Connect(function() selectTab(entry) end)
         if #tabs == 1 then selectTab(entry) end
 
-        return { Section = function(_, c) return createSection(inner, c) end }
+        return {
+            Section = function(_, c) return createSection(inner, c) end,
+            Select = function() selectTab(entry) end,
+        }
     end
 
     drag(TopBar, Win)
 
+    -- Resize dari pojok kanan bawah (Resizable/MinSize/MaxSize persis template)
+    if CONFIG.Resizable ~= false then
+        local ResizeBtn = new("TextButton", {
+            AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = UDim2.fromOffset(20, 20),
+            BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = Win,
+        })
+        local rDrag, rStart, rSize = false, nil, nil
+        ResizeBtn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                rDrag, rStart, rSize = true, input.Position, Win.AbsoluteSize
+            end
+        end)
+        UserInput.InputChanged:Connect(function(input)
+            if rDrag and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+                local d = input.Position - rStart
+                local mn, mx = CONFIG.MinSize or Vector2.new(460, 290), CONFIG.MaxSize or Vector2.new(860, 560)
+                Win.Size = UDim2.fromOffset(
+                    math.clamp(rSize.X + d.X, mn.X, mx.X),
+                    math.clamp(rSize.Y + d.Y, mn.Y, mx.Y))
+            end
+        end)
+        UserInput.InputEnded:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                rDrag = false
+            end
+        end)
+    end
+
     -- ===== Floating toggle 44x44 (drag = pindah, tap = buka/tutup) =====
     local ToggleGui = new("ScreenGui", {
-        Name = CONFIG.ToggleName, ResetOnSpawn = false, DisplayOrder = 999, Parent = Parent,
+        Name = CONFIG.ToggleName, ResetOnSpawn = false, IgnoreGuiInset = false, DisplayOrder = 999, Parent = Parent,
     })
     local ToggleBtn = new("TextButton", {
-        Name = "ToggleBtn", AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0, 18, 0.45, 0),
+        Name = "ToggleBtn", Position = UDim2.new(0, 18, 0.45, 0),
         Size = UDim2.fromOffset(44, 44), BackgroundColor3 = Color3.fromRGB(16, 16, 20),
         BackgroundTransparency = 0.15, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = ToggleGui,
     })
@@ -520,11 +567,21 @@ function WolfyUI:CreateWindow(cfg)
         Size = UDim2.fromScale(0.76, 0.76), BackgroundTransparency = 1, Image = CONFIG.Icon,
         ScaleType = Enum.ScaleType.Fit, Parent = ToggleBtn,
     })
-    drag(ToggleBtn, ToggleBtn, function() Win.Visible = not Win.Visible end)
+    drag(ToggleBtn, ToggleBtn, function()
+        -- Animasi shrink toggle persis template: 44->38 (0.08s) lalu balik 44 (0.12s), window langsung toggle.
+        TweenSvc:Create(ToggleBtn, TweenInfo.new(0.08), { Size = UDim2.fromOffset(38, 38) }):Play()
+        task.delay(0.08, function()
+            TweenSvc:Create(ToggleBtn, TweenInfo.new(0.12), { Size = UDim2.fromOffset(44, 44) }):Play()
+        end)
+        Win.Visible = not Win.Visible
+    end)
 
     local WindowObj = {
         Tab = UI.Tab,
-        Tag = function(_, cfgT) pill(cfgT.Title or "", cfgT.Color, cfgT.Radius) end,
+        Tag = function(_, cfgT) return pill(cfgT.Title or "", cfgT.Color, cfgT.Radius) end,
+        EditOpenButton = function(_, cfgB)
+            -- Open button bawaan dimatikan; floating toggle custom (44x44) di bawah yang dipakai, persis template.
+        end,
         Toggle = function() Win.Visible = not Win.Visible end,
         Open = function() Win.Visible = true end,
         Close = function() Win.Visible = false end,

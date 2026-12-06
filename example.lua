@@ -3,9 +3,17 @@
     Pola loadstring pakai ?t=os.time() supaya tidak ketarik cache GitHub.
 ]]
 
-local WolfyUI = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/WOLFY?t=" .. tostring(os.time())
-))()
+print("[WolfyUI] mulai loadstring library...")
+local okLib, WolfyUI = pcall(function()
+    return loadstring(game:HttpGet(
+        "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/WOLFY?t=" .. tostring(os.time())
+    ))()
+end)
+if not okLib or not WolfyUI then
+    warn("[WolfyUI] GAGAL loadstring library:", tostring(WolfyUI))
+    return
+end
+print("[WolfyUI] library OK:", WolfyUI)
 
 local ExecutorName = (identifyexecutor and identifyexecutor()) or "Unknown"
 
@@ -20,6 +28,7 @@ local Window = WolfyUI:CreateWindow({
     HideSearchBar               = false,
 })
 
+print("[WolfyUI] window berhasil dibuat:", Window)
 Window:Tag({ Title = "Premium | v0.1", Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
 Window:Tag({ Title = "Executor: " .. tostring(ExecutorName), Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
 
@@ -88,3 +97,4 @@ DemoTab:Image({ Image = "rbxassetid://127295801178451", AspectRatio = "16:9", Ra
 
 WolfyUI:SetTheme("dark")
 MainTab:Select()
+print("[WolfyUI] contoh selesai - window harusnya sudah kelihatan di layar")

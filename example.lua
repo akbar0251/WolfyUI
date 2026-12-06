@@ -61,5 +61,30 @@ FarmSec:Input({
     end,
 })
 
+-- Hierarchy WindUI asli: Window:Section (grup di sidebar) -> Section:Tab, elemen langsung di Tab.
+local ElementsSection = Window:Section({ Title = "Elements" })
+local DemoTab = ElementsSection:Tab({ Title = "Semua Elemen", Icon = "star" })
+
+DemoTab:Slider({
+    Title = "Slider", Desc = "Value tabel {Min, Max, Default}", Width = 160, Step = 1,
+    Value = { Min = 0, Max = 200, Default = 100 },
+    Callback = function(v) print("Slider:", v) end,
+})
+DemoTab:Space()
+DemoTab:Colorpicker({
+    Title = "Warna", Default = Color3.fromHex("#30ff6a"),
+    Callback = function(c) print("Color:", c) end,
+})
+DemoTab:Space()
+DemoTab:Keybind({
+    Title = "Toggle UI", Desc = "Tekan key ini buat buka/tutup", Value = "G",
+    Callback = function(k) Window:SetToggleKey(Enum.KeyCode[k]) end,
+})
+DemoTab:ProgressBar({ Title = "Loading", Value = { Min = 0, Max = 100, Default = 40 } })
+DemoTab:Divider()
+DemoTab:Code({ Title = "Contoh", Code = "print('halo dari WolfyUI')", Height = 48 })
+DemoTab:Space()
+DemoTab:Image({ Image = "rbxassetid://127295801178451", AspectRatio = "16:9", Radius = 9 })
+
 WolfyUI:SetTheme("dark")
 MainTab:Select()

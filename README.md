@@ -56,8 +56,27 @@ Sec:Input({
     Placeholder = "15", Value = "15", Numeric = true,
     Callback = function(val) end,
 })
+Sec:Slider({
+    Title = "Slider", Desc = "Geser / ketik nilai", Width = 160, Step = 1,
+    Value = { Min = 0, Max = 200, Default = 100 },
+    Callback = function(v) end,
+})
+Sec:Colorpicker({ Title = "Warna", Default = Color3.fromHex("#30ff6a"), Callback = function(c) end })
+Sec:Keybind({ Title = "Toggle UI", Value = "G", Callback = function(k) end })
+Sec:ProgressBar({ Title = "Loading", Value = { Min = 0, Max = 100, Default = 40 } })
+Sec:Code({ Title = "Contoh", Code = "print('halo')", Height = 48 })
+Sec:Image({ Image = "rbxassetid://127295801178451", AspectRatio = "16:9", Radius = 9 })
+Sec:Space({ Columns = 2 })
+Sec:Divider()
 Sec:Button({ Title = "Klik", Callback = function() end })
 Sec:Paragraph({ Title = "Info", Text = "Teks penjelasan" })
+
+-- Hierarchy WindUI asli: grup di sidebar -> tab di bawahnya. Elemen juga bisa langsung di Tab.
+local ElementsSection = Window:Section({ Title = "Elements" })
+local DemoTab = ElementsSection:Tab({ Title = "Semua Elemen", Icon = "star" })
+DemoTab:Toggle({ Title = "Toggle langsung di Tab", Callback = function(v) end })
+local Grp = DemoTab:Group({})
+Grp:Button({ Title = "Button di Group", Callback = function() end })
 
 -- Notifikasi pojok kanan atas
 WolfyUI:Notify({ Title = "Auto RideGO", Content = "Aktif", Duration = 2 })
@@ -71,6 +90,11 @@ Window:Close()
 Window:EditOpenButton({ Enabled = false }) -- floating toggle custom yang dipakai
 WolfyUI:SetTheme("dark")
 MainTab:Select()
+
+-- Method window lain (dari API WindUI): SetTitle, SetAuthor, SetSize,
+-- SetBackgroundImage, SetBackgroundImageTransparency, SetBackgroundTransparency,
+-- SetUIScale/GetUIScale, SetToTheCenter, SetToggleKey, IsResizable,
+-- ToggleFullscreen, OnOpen/OnClose/OnDestroy, SelectTab, Divider (di sidebar), Destroy.
 ```
 
 Icon tab bisa glyph (`home`, `settings`, `star`, `play`, `bolt`, `user`, `fish`) atau gambar `rbxassetid://...`.
@@ -81,7 +105,7 @@ Icon tab bisa glyph (`home`, `settings`, `star`, `play`, `bolt`, `user`, `fish`)
 - Pill topbar manual lewat `Window:Tag` (radius 999, warna bebas)
 - Sidebar 165px dengan search bar yang memfilter elemen (`HideSearchBar` untuk menyembunyikan)
 - Section collapsible (borderless, gaya WindUI)
-- Elemen: Toggle, Dropdown, Button, Input teks/numerik, Paragraph — semua mendukung `Desc`
+- Elemen: Toggle, Slider, Dropdown (string & tabel), Button, Input teks/numerik, Colorpicker, Keybind, Paragraph, ProgressBar, Code (klik buat copy), Image, Space, Divider, Group — elemen-elemen itu bisa dibuat di Section, Group, atau langsung di Tab; semua mendukung `Desc`
 - Floating toggle 44×44: drag untuk pindah, tap untuk buka/tutup window
 - Re-execute script tidak menumpuk GUI lama (GUI sebelumnya di-destroy dulu)
 - Satu loadstring membuat satu window; loadstring ulang untuk reset

@@ -137,7 +137,7 @@ local _created = nil
 local _notifyBox = nil
 function WolfyUI:Notify(cfgN)
     cfgN = cfgN or {}
-    if not _notifyBox then
+    if not (_notifyBox and _notifyBox.Parent) then -- _notifyBox bisa saja sudah ke-destroy pas CreateWindow cleanup
         local parent
         do
             local ok, res = pcall(function() return gethui and gethui() end)
@@ -277,6 +277,7 @@ function WolfyUI:CreateWindow(cfg)
     })
     padding(SideBar, 8, 8, 8, 8); layout(SideBar, Enum.FillDirection.Vertical, 8)
 
+    local popups = {} -- frame popup (dropdown options/palette) yang ditutup otomatis saat search
     local SearchBox = new("TextBox", {
         Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = Color3.fromRGB(34, 34, 42), BackgroundTransparency = 0.1,
         BorderSizePixel = 0, Font = FM, TextSize = 13, TextColor3 = C.text, PlaceholderColor3 = C.sub,
@@ -285,8 +286,13 @@ function WolfyUI:CreateWindow(cfg)
     corner(SearchBox, 8); stroke(SearchBox, C.stroke, 0.55, 1); SearchBox.LayoutOrder = 1
     SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
         local q = SearchBox.Text:lower()
+        if q ~= "" then
+            for _, p in ipairs(popups) do if p.Parent then p.Visible = false end end
+        end
         for _, e in ipairs(searchable) do
-            e.obj.Visible = q == "" or e.title:find(q, 1, true) ~= nil
+            if e.obj.Parent then -- elemen yang sudah di-Destroy aman dilewati
+                e.obj.Visible = q == "" or e.title:find(q, 1, true) ~= nil
+            end
         end
     end)
 
@@ -305,6 +311,7 @@ function WolfyUI:CreateWindow(cfg)
 
     -- ===== Section + elemen =====
     local function createSection(inner, cfg)
+        cfg = cfg or {}
         local order = 0
         local box = new("Frame", {
             AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0),
@@ -366,22 +373,37 @@ function WolfyUI:CreateWindow(cfg)
 
         local sec = {}
         function sec.Toggle(_, cfgE)
+            cfgE = cfgE or {}
             local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, 54)
-            local track = new("TextButton", {
-                Size = UDim2.fromOffset(46, 24), BackgroundColor3 = C.track, BorderSizePixel = 0, LayoutOrder = 2,
-                AutoButtonColor = false, Text = "", Parent = r,
-            })
-            corner(track, 999); stroke(track, C.stroke, 0.5, 1)
-            local knob = new("Frame", {
-                Size = UDim2.fromOffset(20, 20), Position = UDim2.new(0, 2, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
-                BackgroundColor3 = C.text, BorderSizePixel = 0, Parent = track,
-            })
-            corner(knob, 999)
+            local isCb = cfgE.Type == "Checkbox"
+            local track, knob
+            if isCb then
+                track = new("TextButton", {
+                    Size = UDim2.fromOffset(22, 22), BackgroundColor3 = C.track, BorderSizePixel = 0, LayoutOrder = 2,
+                    AutoButtonColor = false, Font = FB, TextSize = 14, TextColor3 = C.shade, Text = "✓", TextTransparency = 1, Parent = r,
+                })
+                corner(track, 6); stroke(track, C.stroke, 0.5, 1)
+            else
+                track = new("TextButton", {
+                    Size = UDim2.fromOffset(46, 24), BackgroundColor3 = C.track, BorderSizePixel = 0, LayoutOrder = 2,
+                    AutoButtonColor = false, Text = "", Parent = r,
+                })
+                corner(track, 999); stroke(track, C.stroke, 0.5, 1)
+                knob = new("Frame", {
+                    Size = UDim2.fromOffset(20, 20), Position = UDim2.new(0, 2, 0.5, 0), AnchorPoint = Vector2.new(0, 0.5),
+                    BackgroundColor3 = C.text, BorderSizePixel = 0, Parent = track,
+                })
+                corner(knob, 999)
+            end
             local state = (cfgE.Value == true) or (cfgE.Value == nil and cfgE.Default == true)
             local function set(v, cb)
                 state = v == true
                 track.BackgroundColor3 = state and C.on or C.track
-                knob.Position = state and UDim2.new(1, -22, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+                if isCb then
+                    track.TextTransparency = state and 0 or 1
+                else
+                    knob.Position = state and UDim2.new(1, -22, 0.5, 0) or UDim2.new(0, 2, 0.5, 0)
+                end
                 if cb then fire(cfgE.Callback, state) end
             end
             set(state, false)
@@ -396,6 +418,42 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Button(_, cfgE)
+            cfgE = cfgE or {}
+            if cfgE.Desc or cfgE.Icon or cfgE.Color then
+                -- Varian WindUI: Button dengan Desc/Icon/Color — judul + keterangan kecil di dalam tombol.
+                order += 1
+                local h = cfgE.Desc and 48 or 36
+                local f = new("Frame", {
+                    Size = UDim2.new(1, 0, 0, h), BackgroundColor3 = cfgE.Color or C.active,
+                    BackgroundTransparency = 0.1, BorderSizePixel = 0, Parent = body,
+                })
+                f.LayoutOrder = order; corner(f, 8); stroke(f, C.stroke, 0.55, 1)
+                local tx = 12
+                if type(cfgE.Icon) == "string" and cfgE.Icon:sub(1, 13) == "rbxassetid://" then
+                    new("ImageLabel", {
+                        Position = UDim2.fromOffset(10, (h - 18) / 2), Size = UDim2.fromOffset(18, 18),
+                        BackgroundTransparency = 1, Image = cfgE.Icon, ScaleType = Enum.ScaleType.Fit, Parent = f,
+                    })
+                    tx = 34
+                elseif type(cfgE.Icon) == "string" and cfgE.Icon ~= "" then
+                    local gl = txt(f, ICONS[cfgE.Icon] or (cfgE.Icon:len() <= 2 and cfgE.Icon) or "•", 14, FB, C.text)
+                    gl.Position = UDim2.fromOffset(10, 0); gl.Size = UDim2.fromOffset(20, h); gl.TextXAlignment = Enum.TextXAlignment.Center
+                    tx = 34
+                end
+                local t = txt(f, cfgE.Title or "Button", 14, FM, C.text)
+                t.Position = UDim2.fromOffset(tx, cfgE.Desc and 5 or 0); t.Size = UDim2.new(1, -(tx + 10), 0, 18); t.TextTruncate = Enum.TextTruncate.AtEnd
+                if cfgE.Desc then
+                    local d = txt(f, cfgE.Desc, 11, FR, C.sub)
+                    d.Position = UDim2.fromOffset(tx, 24); d.Size = UDim2.new(1, -(tx + 10), 0, 16); d.TextTruncate = Enum.TextTruncate.AtEnd
+                end
+                local b = new("TextButton", {
+                    Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, BorderSizePixel = 0,
+                    AutoButtonColor = false, Text = "", Parent = f,
+                })
+                b.Activated:Connect(function() fire(cfgE.Callback) end)
+                if cfgE.Title then table.insert(searchable, { obj = f, title = cfgE.Title:lower() }) end
+                return b
+            end
             local b = new("TextButton", {
                 AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 36),
                 BackgroundColor3 = C.active, BackgroundTransparency = 0.1, BorderSizePixel = 0,
@@ -409,16 +467,18 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Input(_, cfgE)
+            cfgE = cfgE or {}
             local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, 148)
             local boxIn = new("TextBox", {
-                Size = UDim2.fromOffset(140, 32), LayoutOrder = 2, BackgroundColor3 = Color3.fromRGB(34, 34, 42),
+                Size = UDim2.fromOffset(140, (cfgE.Type == "Textarea") and 56 or 32), LayoutOrder = 2, BackgroundColor3 = Color3.fromRGB(34, 34, 42),
                 BackgroundTransparency = 0.1, BorderSizePixel = 0, Font = FM, TextSize = 13,
                 TextColor3 = C.text, PlaceholderColor3 = C.sub, Text = tostring(cfgE.Value or cfgE.Default or ""),
-                PlaceholderText = cfgE.Placeholder or "Type...", ClearTextOnFocus = false, Parent = r,
+                PlaceholderText = cfgE.Placeholder or "Type...", ClearTextOnFocus = cfgE.ClearTextOnFocus or false,
+                MultiLine = cfgE.Type == "Textarea", TextYAlignment = (cfgE.Type == "Textarea") and Enum.TextYAlignment.Top or Enum.TextYAlignment.Center, Parent = r,
             })
             corner(boxIn, 8); stroke(boxIn, C.stroke, 0.55, 1)
             boxIn.FocusLost:Connect(function(enter)
-                if not enter then return end
+                -- Fire juga pas tap keluar textbox (di mobile tombol Enter jarang kepencet).
                 if cfgE.Numeric then
                     local n = tonumber(boxIn.Text)
                     if n then fire(cfgE.Callback, n) end
@@ -437,12 +497,14 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Dropdown(_, cfgE)
-            local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, 150)
+            cfgE = cfgE or {}
+            local mw = cfgE.MenuWidth or 142
+            local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, mw + 8)
             -- Values boleh string, atau tabel {Title=, Desc=, Callback=} (advanced dropdown WindUI).
             local options = {}
             for _, v in ipairs(cfgE.Values or {}) do
                 if type(v) == "table" then
-                    table.insert(options, { text = tostring(v.Title or ""), raw = v, cb = v.Callback })
+                    table.insert(options, { text = tostring(v.Title or ""), raw = v, cb = v.Callback, desc = v.Desc and tostring(v.Desc) or nil })
                 else
                     table.insert(options, { text = tostring(v), raw = v })
                 end
@@ -454,7 +516,7 @@ function WolfyUI:CreateWindow(cfg)
                 end
             end
             local btn = new("TextButton", {
-                Size = UDim2.fromOffset(142, 32), LayoutOrder = 2,
+                Size = UDim2.fromOffset(mw, 32), LayoutOrder = 2,
                 BackgroundColor3 = Color3.fromRGB(34, 34, 42), BackgroundTransparency = 0.1,
                 BorderSizePixel = 0, AutoButtonColor = false, Font = FM, TextSize = 13,
                 TextColor3 = C.text, Text = options[selIdx] and options[selIdx].text or "", Parent = r,
@@ -466,6 +528,7 @@ function WolfyUI:CreateWindow(cfg)
                 BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = body,
             })
             opts.LayoutOrder = order; layout(opts, Enum.FillDirection.Vertical, 4)
+            table.insert(popups, opts)
             local optBtns = {}
             local function select(i, cb)
                 local o = options[i]
@@ -483,7 +546,7 @@ function WolfyUI:CreateWindow(cfg)
                 local ob = new("TextButton", {
                     Size = UDim2.new(1, 0, 0, 30), BackgroundColor3 = C.panel, BackgroundTransparency = 0.15,
                     BorderSizePixel = 0, AutoButtonColor = false, Font = FM, TextSize = 13,
-                    TextColor3 = C.text, Text = o.text, Parent = opts,
+                    TextColor3 = C.text, Text = o.desc and (o.text .. " · " .. o.desc) or o.text, Parent = opts,
                 })
                 ob.LayoutOrder = #optBtns + 1; corner(ob, 8)
                 ob.Activated:Connect(function() select(i, true); opts.Visible = false end)
@@ -505,6 +568,7 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Slider(_, cfgE)
+            cfgE = cfgE or {}
             local vc = cfgE.Value
             local minv, maxv, def
             if type(vc) == "table" then
@@ -585,8 +649,8 @@ function WolfyUI:CreateWindow(cfg)
             return {
                 Set = function(_, v) if tonumber(v) then apply(tonumber(v), false) end end,
                 Get = function() return value end,
-                SetMin = function(_, v) minv = v; if maxv < minv then maxv = minv end; apply(value, false) end,
-                SetMax = function(_, v) maxv = v; if maxv < minv then minv = maxv end; apply(value, false) end,
+                SetMin = function(_, v) minv = v; if maxv <= minv then maxv = minv + 1 end; apply(value, false) end,
+                SetMax = function(_, v) maxv = v; if maxv <= minv then minv = maxv - 1 end; apply(value, false) end,
                 SetTitle = function(_, s) if tLbl then tLbl.Text = s or "" end end,
                 SetDesc = function(_, s) if dLbl then dLbl.Text = s or "" end end,
                 Destroy = function() r:Destroy() end,
@@ -594,8 +658,10 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Colorpicker(_, cfgE)
+            cfgE = cfgE or {}
             local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, 54)
             local cur = cfgE.Default or cfgE.Value or Color3.new(1, 1, 1)
+            if typeof(cur) ~= "Color3" then cur = Color3.new(1, 1, 1) end
             local sw = new("TextButton", {
                 Size = UDim2.fromOffset(46, 24), LayoutOrder = 2, BackgroundColor3 = cur,
                 BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = r,
@@ -606,6 +672,7 @@ function WolfyUI:CreateWindow(cfg)
                 Size = UDim2.new(1, 0, 0, 80), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false, Parent = body,
             })
             pal.LayoutOrder = order
+            table.insert(popups, pal)
             local grid = Instance.new("UIGridLayout")
             grid.CellSize = UDim2.fromOffset(34, 34); grid.CellPadding = UDim2.fromOffset(6, 6)
             grid.FillDirection = Enum.FillDirection.Horizontal; grid.SortOrder = Enum.SortOrder.LayoutOrder; grid.Parent = pal
@@ -638,6 +705,7 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Keybind(_, cfgE)
+            cfgE = cfgE or {}
             local r, tLbl, dLbl = row(cfgE.Title, cfgE.Desc, 80)
             local cur = tostring(cfgE.Value or cfgE.Default or "F")
             local btn = new("TextButton", {
@@ -650,7 +718,7 @@ function WolfyUI:CreateWindow(cfg)
             btn.Activated:Connect(function()
                 if cfgE.CanChange ~= false then listening = true; btn.Text = "..." end
             end)
-            UserInput.InputBegan:Connect(function(input)
+            UserInput.InputBegan:Connect(function(input, gp)
                 if not btn.Parent then return end
                 if listening then
                     local name
@@ -667,8 +735,8 @@ function WolfyUI:CreateWindow(cfg)
                     else
                         btn.Text = cur
                     end
-                elseif input.KeyCode.Name == cur and input.UserInputType == Enum.UserInputType.Keyboard then
-                    fire(cfgE.Callback, cur)
+                elseif not gp and input.KeyCode.Name == cur and input.UserInputType == Enum.UserInputType.Keyboard then
+                    fire(cfgE.Callback, cur) -- tidak fire saat lagi ngetik di textbox
                 end
             end)
             return {
@@ -681,6 +749,7 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.ProgressBar(_, cfgE)
+            cfgE = cfgE or {}
             local vc = cfgE.Value
             local minv, maxv, def
             if type(vc) == "table" then
@@ -706,9 +775,10 @@ function WolfyUI:CreateWindow(cfg)
             local pctLbl = txt(head, "0%", 13, FM, C.sub)
             pctLbl.Size = UDim2.fromOffset(46, 18); pctLbl.LayoutOrder = 2; pctLbl.TextXAlignment = Enum.TextXAlignment.Right
             local trackOrder = 2
+            local dLbl
             if cfgE.Desc then
-                local d = txt(f, cfgE.Desc, 11, FR, C.sub)
-                d.AutomaticSize = Enum.AutomaticSize.Y; d.Size = UDim2.new(1, 0, 0, 0); d.TextWrapped = true; d.LayoutOrder = 2
+                dLbl = txt(f, cfgE.Desc, 11, FR, C.sub)
+                dLbl.AutomaticSize = Enum.AutomaticSize.Y; dLbl.Size = UDim2.new(1, 0, 0, 0); dLbl.TextWrapped = true; dLbl.LayoutOrder = 2
                 trackOrder = 3
             end
             local track = new("Frame", {
@@ -732,14 +802,16 @@ function WolfyUI:CreateWindow(cfg)
                 Get = function() return value end,
                 GetPercentage = function() return (value - minv) / (maxv - minv) * 100 end,
                 SetRange = function(_, a, b) minv, maxv = a, b; if maxv <= minv then maxv = minv + 1 end; apply(value) end,
-                SetMin = function(_, v) minv = v; if maxv < minv then maxv = minv + 1 end; apply(value) end,
+                SetMin = function(_, v) minv = v; if maxv <= minv then maxv = minv + 1 end; apply(value) end,
                 SetMax = function(_, v) maxv = v; if maxv <= minv then minv = maxv - 1 end; apply(value) end,
                 SetTitle = function(_, s) t.Text = s or "" end,
+                SetDesc = function(_, s) if dLbl then dLbl.Text = s or "" end end,
                 Destroy = function() f:Destroy() end,
             }
         end
 
         function sec.Code(_, cfgE)
+            cfgE = cfgE or {}
             order += 1
             local f = new("Frame", {
                 Size = UDim2.new(1, 0, 0, cfgE.Height or 64), BackgroundColor3 = C.panel,
@@ -767,6 +839,7 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Image(_, cfgE)
+            cfgE = cfgE or {}
             order += 1
             local f = new("Frame", {
                 Size = cfgE.AspectRatio and UDim2.new(1, 0, 0, 0) or UDim2.new(1, 0, 0, 120),
@@ -842,6 +915,7 @@ function WolfyUI:CreateWindow(cfg)
         end
 
         function sec.Paragraph(_, cfgE)
+            cfgE = cfgE or {}
             order += 1
             local f = new("Frame", {
                 AutomaticSize = Enum.AutomaticSize.Y, Size = UDim2.new(1, 0, 0, 0),
@@ -873,6 +947,7 @@ function WolfyUI:CreateWindow(cfg)
     local sideOrder = 0
     local UI = {}
     function UI.Tab(cfg)
+        cfg = cfg or {}
         local btn = new("TextButton", {
             Size = UDim2.new(1, 0, 0, 36), BackgroundColor3 = C.active, BackgroundTransparency = 1,
             BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = TabScroll,
@@ -937,12 +1012,11 @@ function WolfyUI:CreateWindow(cfg)
     drag(TopBar, Win)
 
     -- Resize dari pojok kanan bawah (Resizable/MinSize/MaxSize persis template)
-    local ResizeBtn = nil
-    if CONFIG.Resizable ~= false then
-        ResizeBtn = new("TextButton", {
-            AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = UDim2.fromOffset(20, 20),
-            BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Parent = Win,
-        })
+    local ResizeBtn = new("TextButton", {
+        AnchorPoint = Vector2.new(1, 1), Position = UDim2.new(1, 0, 1, 0), Size = UDim2.fromOffset(20, 20),
+        BackgroundTransparency = 1, BorderSizePixel = 0, AutoButtonColor = false, Text = "", Visible = CONFIG.Resizable ~= false, Parent = Win,
+    })
+    do
         local rDrag, rStart, rSize = false, nil, nil
         ResizeBtn.InputBegan:Connect(function(input)
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -1019,7 +1093,7 @@ function WolfyUI:CreateWindow(cfg)
                 BackgroundColor3 = C.stroke, BackgroundTransparency = 0.6, BorderSizePixel = 0, Parent = d,
             })
         end,
-        Tag = function(_, cfgT) return pill(cfgT.Title or "", cfgT.Color, cfgT.Radius) end,
+        Tag = function(_, cfgT) cfgT = cfgT or {}; return pill(cfgT.Title or "", cfgT.Color, cfgT.Radius) end,
         EditOpenButton = function(_, cfgB)
             -- Open button bawaan dimatikan; floating toggle custom (44x44) di bawah yang dipakai, persis template.
         end,
@@ -1034,6 +1108,7 @@ function WolfyUI:CreateWindow(cfg)
             for _, f in ipairs(destroyCbs) do pcall(f) end
             ToggleGui:Destroy()
             Gui:Destroy()
+            _created = nil -- boleh CreateWindow lagi setelah Destroy
         end,
         SetTitle = function(_, t) TitleLbl.Text = t or "" end,
         SetAuthor = function(_, t) AuthorLbl.Text = t or "" end,

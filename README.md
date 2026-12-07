@@ -6,11 +6,11 @@ Kenapa dibuat: WindUI di-load lewat `HttpGet` dan berat (ribuan instance + banya
 
 ## Cara pakai
 
-File `WOLFY` adalah **library**: di-loadstring dia mengembalikan tabel API `WolfyUI`, belum menampilkan apa pun. UI muncul setelah `CreateWindow` dipanggil. Pakai `?t=os.time()` di URL supaya tidak ketarik cache GitHub:
+File `wolfy.lua` adalah **library**: di-loadstring dia mengembalikan tabel API `WolfyUI`. UI muncul setelah `CreateWindow` dipanggil — tapi kalau file ini di-execute **mentah** (tanpa `CreateWindow` setelahnya), window tes otomatis muncul sendiri frame berikutnya. Pakai `?t=os.time()` di URL supaya tidak ketarik cache GitHub:
 
 ```lua
 local WolfyUI = loadstring(game:HttpGet(
-    "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/WOLFY?t=" .. tostring(os.time())
+    "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/wolfy.lua?t=" .. tostring(os.time())
 ))()
 
 local Window = WolfyUI:CreateWindow({

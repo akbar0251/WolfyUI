@@ -1065,4 +1065,17 @@ function WolfyUI:CreateWindow(cfg)
     return WindowObj
 end
 
+-- Mode LANGSUNG: kalau file ini di-execute mentah (loadstring(raw)() tanpa CreateWindow
+-- setelahnya, misalnya dari shortcut executor), window tes dibuat otomatis frame berikutnya.
+-- Kalau script kamu manggil CreateWindow sendiri, config kamulah yang dipakai (cek _created).
+task.defer(function()
+    if _created then return end
+    local Window = WolfyUI:CreateWindow({})
+    local T = Window:Tab({ Title = "Main", Icon = "home" })
+    local S = T:Section({ Title = "Tes", Opened = true })
+    S:Toggle({ Title = "Toggle tes", Callback = function(v) print("[WolfyUI] toggle:", v) end })
+    S:Button({ Title = "Tutup UI", Callback = function() Window:Close() end })
+    print("[WolfyUI] mode langsung aktif: window tes muncul, floating icon buat buka/tutup")
+end)
+
 return WolfyUI

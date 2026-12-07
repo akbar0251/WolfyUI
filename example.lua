@@ -6,7 +6,7 @@
 print("[WolfyUI] mulai loadstring library...")
 local okLib, WolfyUI = pcall(function()
     return loadstring(game:HttpGet(
-        "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/WOLFY?t=" .. tostring(os.time())
+        "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/wolfy.lua?t=" .. tostring(os.time())
     ))()
 end)
 if not okLib or not WolfyUI then

@@ -1,13 +1,17 @@
 --// =========================================================================
---// WOLFY UI LIBRARY (100% WindUI Glass Template Replica - Native & Anti-Crash)
+--// WOLFY UI LIBRARY (100% WindUI Glass Template Replica - Full Suite)
 --// Repo: https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/wolfy.lua
 --// =========================================================================
-local WolfyUI = {}
+local WolfyUI = {
+    Flags = {},
+    Themes = {},
+}
 WolfyUI.__index = WolfyUI
 
 local Players          = game:GetService("Players")
 local TweenService     = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
+local HttpService      = game:GetService("HttpService")
 local CoreGui          = game:GetService("CoreGui")
 
 local IsMobile = UserInputService.TouchEnabled
@@ -33,6 +37,7 @@ local Palette = {
     SwitchOn      = Color3.fromRGB(248, 248, 252),
     KnobOff       = Color3.fromRGB(170, 170, 185),
     KnobOn        = Color3.fromRGB(16, 16, 20),
+    AccentPrimary = Color3.fromRGB(246, 246, 250),
 }
 
 local Fonts = {
@@ -82,8 +87,163 @@ local function Tween(obj, duration, props)
     return t
 end
 
+local function ColorToHex(c)
+    return string.format(
+        "#%02X%02X%02X",
+        math.clamp(math.floor(c.R * 255 + 0.5), 0, 255),
+        math.clamp(math.floor(c.G * 255 + 0.5), 0, 255),
+        math.clamp(math.floor(c.B * 255 + 0.5), 0, 255)
+    )
+end
+
+local function ParseColorInput(str)
+    if typeof(str) == "Color3" then
+        return str
+    end
+    if type(str) ~= "string" then
+        return nil
+    end
+    local clean = str:gsub("%s+", "")
+    local hex = clean:match("^#?([0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F])$")
+    if hex then
+        local r = tonumber(hex:sub(1, 2), 16)
+        local g = tonumber(hex:sub(3, 4), 16)
+        local b = tonumber(hex:sub(5, 6), 16)
+        if r and g and b then
+            return Color3.fromRGB(r, g, b)
+        end
+    end
+    local r, g, b = clean:match("^(%d+),(%d+),(%d+)$")
+    if r and g and b then
+        return Color3.fromRGB(
+            math.clamp(tonumber(r) or 255, 0, 255),
+            math.clamp(tonumber(g) or 255, 0, 255),
+            math.clamp(tonumber(b) or 255, 0, 255)
+        )
+    end
+    return nil
+end
+
+--// WindUI Compatibility Helpers
+function WolfyUI:Gradient(stops)
+    if type(stops) == "table" then
+        for _, v in pairs(stops) do
+            if typeof(v) == "Color3" then
+                return v
+            elseif type(v) == "table" and typeof(v.Color) == "Color3" then
+                return v.Color
+            end
+        end
+    end
+    return Palette.PillBg
+end
+
+function WolfyUI:AddTheme(themeTbl)
+    if type(themeTbl) == "table" and themeTbl.Name then
+        self.Themes[string.lower(tostring(themeTbl.Name))] = themeTbl
+    end
+    return true
+end
+
+function WolfyUI:SetTheme(name)
+    if type(name) == "string" then
+        local custom = self.Themes[string.lower(name)]
+        if custom then
+            if typeof(custom.Accent) == "Color3" then
+                Palette.AccentPrimary = custom.Accent
+            end
+            if typeof(custom.Background) == "Color3" then
+                Palette.WindowBg = custom.Background
+            end
+        end
+    end
+    return true
+end
+
 --// =========================================================================
---// LUCIDE-STYLE VECTOR ICON ENGINE (Presisi Tinggi, Tanpa Font Tofu/Kotak)
+--// MANUAL CONFIG SYSTEM (Hanya berjalan jika dipanggil script, tanpa auto-save)
+--// =========================================================================
+function WolfyUI:SaveConfig(folderName, fileName)
+    folderName = tostring(folderName or "WolfyHub")
+    fileName = tostring(fileName or "default")
+    local ok, err = pcall(function()
+        if not writefile then error("Executor tidak mendukung writefile") end
+        if isfolder and makefolder and not isfolder(folderName) then
+            makefolder(folderName)
+        end
+        local dump = {}
+        for flag, obj in pairs(self.Flags) do
+            local val = obj.Value
+            if typeof(val) == "Color3" then
+                dump[flag] = { __type = "Color3", hex = ColorToHex(val) }
+            elseif typeof(val) == "EnumItem" then
+                dump[flag] = { __type = "KeyCode", name = val.Name }
+            else
+                dump[flag] = val
+            end
+        end
+        writefile(folderName .. "/" .. fileName .. ".json", HttpService:JSONEncode(dump))
+    end)
+    return ok, err
+end
+
+function WolfyUI:LoadConfig(folderName, fileName)
+    folderName = tostring(folderName or "WolfyHub")
+    fileName = tostring(fileName or "default")
+    local path = folderName .. "/" .. fileName .. ".json"
+    local ok, err = pcall(function()
+        if not readfile or not isfile or not isfile(path) then
+            error("File config tidak ditemukan")
+        end
+        local data = HttpService:JSONDecode(readfile(path))
+        if type(data) ~= "table" then return end
+        for flag, saved in pairs(data) do
+            local obj = self.Flags[flag]
+            if obj and obj.Set then
+                if type(saved) == "table" and saved.__type == "Color3" then
+                    local c = ParseColorInput(saved.hex)
+                    if c then obj:Set(c) end
+                elseif type(saved) == "table" and saved.__type == "KeyCode" then
+                    obj:Set(saved.name)
+                else
+                    obj:Set(saved)
+                end
+            end
+        end
+    end)
+    return ok, err
+end
+
+function WolfyUI:DeleteConfig(folderName, fileName)
+    folderName = tostring(folderName or "WolfyHub")
+    fileName = tostring(fileName or "default")
+    local path = folderName .. "/" .. fileName .. ".json"
+    local ok = pcall(function()
+        if delfile and isfile and isfile(path) then
+            delfile(path)
+        end
+    end)
+    return ok
+end
+
+function WolfyUI:GetConfigs(folderName)
+    folderName = tostring(folderName or "WolfyHub")
+    local list = {}
+    pcall(function()
+        if listfiles and isfolder and isfolder(folderName) then
+            for _, file in ipairs(listfiles(folderName)) do
+                local name = file:match("([^/\\]+)%.json$")
+                if name then
+                    table.insert(list, name)
+                end
+            end
+        end
+    end)
+    return list
+end
+
+--// =========================================================================
+--// LUCIDE-STYLE VECTOR ICON ENGINE (40+ Icons, Crisp & Anti-Tofu)
 --// =========================================================================
 local function BuildIcon(iconName, sizePx, color)
     sizePx = sizePx or 14
@@ -139,11 +299,14 @@ local function BuildIcon(iconName, sizePx, color)
             Parent = Holder,
         })
         table.insert(parts, img)
-    elseif key == "close" then
+    elseif key == "close" or key == "x" then
         line(sizePx * 0.82, 1.5, c, c, 45)
         line(sizePx * 0.82, 1.5, c, c, -45)
-    elseif key == "minimize" then
+    elseif key == "minimize" or key == "minus" then
         line(sizePx * 0.72, 1.5, c, c, 0)
+    elseif key == "plus" then
+        line(sizePx * 0.72, 1.5, c, c, 0)
+        line(1.5, sizePx * 0.72, c, c, 0)
     elseif key == "chevron_down" then
         line(sizePx * 0.46, 1.5, c - sizePx * 0.14, c, 42)
         line(sizePx * 0.46, 1.5, c + sizePx * 0.14, c, -42)
@@ -165,7 +328,7 @@ local function BuildIcon(iconName, sizePx, color)
             line(sizePx * 0.80, 1.3, c, y, 0)
             line(3, 4, c + (i * 2.4), y, 0, 2)
         end
-    elseif key == "zap" or key == "bolt" or key == "combat" then
+    elseif key == "zap" or key == "bolt" or key == "energy" then
         line(sizePx * 0.55, 1.5, c - 1, c - 2, -55)
         line(sizePx * 0.44, 1.5, c, c, 0)
         line(sizePx * 0.55, 1.5, c + 1, c + 2, -55)
@@ -194,6 +357,84 @@ local function BuildIcon(iconName, sizePx, color)
         boxStroke(sizePx * 0.78, sizePx * 0.78, c, c, 99, 1.4)
         line(1.6, sizePx * 0.34, c, c + 1, 0)
         line(1.6, 1.6, c, c - sizePx * 0.2, 0)
+    elseif key == "fish" or key == "fishing" then
+        boxStroke(sizePx * 0.66, sizePx * 0.44, c - 1, c, 99, 1.4)
+        line(sizePx * 0.34, 1.5, c + sizePx * 0.26, c - sizePx * 0.12, -35)
+        line(sizePx * 0.34, 1.5, c + sizePx * 0.26, c + sizePx * 0.12, 35)
+    elseif key == "anchor" then
+        boxStroke(sizePx * 0.26, sizePx * 0.26, c, c - sizePx * 0.26, 99, 1.3)
+        line(1.5, sizePx * 0.62, c, c + 1, 0)
+        line(sizePx * 0.56, 1.4, c, c - 1, 0)
+        boxStroke(sizePx * 0.62, sizePx * 0.32, c, c + sizePx * 0.24, 99, 1.3)
+    elseif key == "sword" or key == "swords" or key == "combat" then
+        line(sizePx * 0.80, 1.5, c, c, -45)
+        line(sizePx * 0.36, 1.5, c - sizePx * 0.16, c + sizePx * 0.16, 45)
+    elseif key == "crosshair" or key == "target" or key == "aim" then
+        boxStroke(sizePx * 0.68, sizePx * 0.68, c, c, 99, 1.3)
+        line(sizePx * 0.88, 1.2, c, c, 0)
+        line(1.2, sizePx * 0.88, c, c, 0)
+    elseif key == "skull" then
+        boxStroke(sizePx * 0.66, sizePx * 0.56, c, c - 1, 99, 1.4)
+        boxStroke(sizePx * 0.42, sizePx * 0.24, c, c + sizePx * 0.28, 2, 1.3)
+    elseif key == "coins" or key == "dollar" or key == "money" or key == "shop" or key == "shopping-cart" then
+        boxStroke(sizePx * 0.72, sizePx * 0.72, c, c, 99, 1.4)
+        line(1.5, sizePx * 0.46, c, c, 0)
+        line(sizePx * 0.34, 1.3, c, c - 1, 0)
+    elseif key == "crown" then
+        line(sizePx * 0.74, 1.5, c, c + sizePx * 0.24, 0)
+        line(1.5, sizePx * 0.48, c - sizePx * 0.30, c, -12)
+        line(1.5, sizePx * 0.48, c + sizePx * 0.30, c, 12)
+        line(1.5, sizePx * 0.52, c, c - 1, 0)
+    elseif key == "flame" or key == "fire" then
+        boxStroke(sizePx * 0.58, sizePx * 0.74, c, c, 99, 1.4)
+        line(sizePx * 0.36, 1.5, c, c - sizePx * 0.24, -45)
+    elseif key == "rocket" then
+        line(sizePx * 0.76, 1.8, c, c, -45)
+        boxStroke(sizePx * 0.34, sizePx * 0.34, c + 1, c - 1, 99, 1.3)
+    elseif key == "wrench" or key == "tool" then
+        line(sizePx * 0.74, 1.6, c, c, -45)
+        boxStroke(sizePx * 0.32, sizePx * 0.32, c + sizePx * 0.22, c - sizePx * 0.22, 99, 1.3)
+    elseif key == "trash" then
+        line(sizePx * 0.74, 1.4, c, c - sizePx * 0.24, 0)
+        boxStroke(sizePx * 0.54, sizePx * 0.52, c, c + sizePx * 0.12, 2, 1.3)
+    elseif key == "refresh" or key == "reload" then
+        boxStroke(sizePx * 0.70, sizePx * 0.70, c, c, 99, 1.4)
+        line(sizePx * 0.28, 1.4, c + sizePx * 0.26, c - sizePx * 0.16, 30)
+    elseif key == "bell" then
+        boxStroke(sizePx * 0.60, sizePx * 0.56, c, c - 1, 5, 1.4)
+        line(sizePx * 0.76, 1.4, c, c + sizePx * 0.20, 0)
+    elseif key == "lock" then
+        boxStroke(sizePx * 0.64, sizePx * 0.46, c, c + sizePx * 0.14, 3, 1.4)
+        boxStroke(sizePx * 0.40, sizePx * 0.36, c, c - sizePx * 0.16, 99, 1.3)
+    elseif key == "unlock" then
+        boxStroke(sizePx * 0.64, sizePx * 0.46, c, c + sizePx * 0.14, 3, 1.4)
+        boxStroke(sizePx * 0.40, sizePx * 0.36, c + 2, c - sizePx * 0.18, 99, 1.3)
+    elseif key == "key" then
+        boxStroke(sizePx * 0.38, sizePx * 0.38, c - sizePx * 0.18, c, 99, 1.4)
+        line(sizePx * 0.46, 1.5, c + sizePx * 0.18, c, 0)
+        line(1.5, sizePx * 0.24, c + sizePx * 0.30, c + 2, 0)
+    elseif key == "terminal" or key == "code" then
+        boxStroke(sizePx * 0.78, sizePx * 0.64, c, c, 3, 1.4)
+        line(sizePx * 0.26, 1.4, c - sizePx * 0.14, c - 1, 38)
+        line(sizePx * 0.26, 1.4, c - sizePx * 0.14, c + 2, -38)
+        line(sizePx * 0.26, 1.4, c + sizePx * 0.14, c + 2, 0)
+    elseif key == "palette" or key == "color" then
+        boxStroke(sizePx * 0.76, sizePx * 0.76, c, c, 99, 1.4)
+        line(2.2, 2.2, c - 2, c - 2, 0, 99)
+        line(2.2, 2.2, c + 2, c - 2, 0, 99)
+        line(2.2, 2.2, c - 2, c + 2, 0, 99)
+    elseif key == "gamepad" then
+        boxStroke(sizePx * 0.82, sizePx * 0.50, c, c, 5, 1.4)
+        line(sizePx * 0.26, 1.3, c - sizePx * 0.18, c, 0)
+        line(1.3, sizePx * 0.26, c - sizePx * 0.18, c, 0)
+    elseif key == "star" or key == "heart" then
+        boxStroke(sizePx * 0.66, sizePx * 0.66, c, c, 99, 1.4)
+        line(sizePx * 0.42, 1.4, c, c, 0)
+        line(1.4, sizePx * 0.42, c, c, 0)
+    elseif key == "wifi" or key == "globe" then
+        boxStroke(sizePx * 0.76, sizePx * 0.76, c, c, 99, 1.4)
+        line(sizePx * 0.74, 1.2, c, c, 0)
+        line(1.2, sizePx * 0.74, c, c, 0)
     else
         -- Default: Home Icon (Lucide style)
         line(sizePx * 0.54, 1.5, c - sizePx * 0.16, c - sizePx * 0.16, -38)
@@ -313,10 +554,6 @@ function WolfyUI:Notify(opts)
     end)
 end
 
-function WolfyUI:SetTheme()
-    return true
-end
-
 --// =========================================================================
 --// CREATE WINDOW (100% WindUI Glass Template Architecture)
 --// =========================================================================
@@ -331,6 +568,8 @@ function WolfyUI:CreateWindow(opts)
     local sideWidth   = opts.SideBarWidth or 165
     local hideSearch  = opts.HideSearchBar == true
     local resizable   = opts.Resizable ~= false
+    local canDragWin  = opts.LockDrag ~= true
+    local toggleKey   = opts.ToggleKey
     local minSize     = opts.MinSize or Vector2.new(460, 290)
     local maxSize     = opts.MaxSize or Vector2.new(860, 560)
     local defaultSize = opts.Size or (IsMobile and UDim2.fromOffset(530, 340) or UDim2.fromOffset(620, 440))
@@ -372,8 +611,13 @@ function WolfyUI:CreateWindow(opts)
         }),
     })
 
-    -- Translucent Wallpaper Layer (Blends smoothly over dark glass base)
-    Create("ImageLabel", {
+    local MainScale = Create("UIScale", {
+        Scale = tonumber(opts.Scale) or 1,
+        Parent = Main,
+    })
+
+    -- Translucent Wallpaper Layer
+    local WallpaperImg = Create("ImageLabel", {
         Name = "GlassWallpaper",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
@@ -548,6 +792,7 @@ function WolfyUI:CreateWindow(opts)
     do
         local dragging, dragStart, startPos
         Topbar.InputBegan:Connect(function(input)
+            if not canDragWin then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = true
@@ -556,7 +801,7 @@ function WolfyUI:CreateWindow(opts)
             end
         end)
         UserInputService.InputChanged:Connect(function(input)
-            if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+            if dragging and canDragWin and (input.UserInputType == Enum.UserInputType.MouseMovement
                 or input.UserInputType == Enum.UserInputType.Touch) then
                 local delta = input.Position - dragStart
                 Main.Position = UDim2.new(
@@ -676,7 +921,7 @@ function WolfyUI:CreateWindow(opts)
         Parent = Body,
     })
 
-    -- Optional Bottom-Right Resize Handle (WindUI Resizable = true)
+    -- Bottom-Right Resize Handle (WindUI Resizable = true)
     if resizable then
         local ResizeGrip = Create("TextButton", {
             Name = "ResizeGrip",
@@ -717,8 +962,9 @@ function WolfyUI:CreateWindow(opts)
         UserInputService.InputChanged:Connect(function(input)
             if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - rStart
-                local nx = math.clamp(sSize.X + d.X, minSize.X, maxSize.X)
-                local ny = math.clamp(sSize.Y + d.Y, minSize.Y, maxSize.Y)
+                local sc = MainScale.Scale
+                local nx = math.clamp((sSize.X + d.X) / sc, minSize.X, maxSize.X)
+                local ny = math.clamp((sSize.Y + d.Y) / sc, minSize.Y, maxSize.Y)
                 Main.Size = UDim2.fromOffset(nx, ny)
             end
         end)
@@ -757,6 +1003,221 @@ function WolfyUI:CreateWindow(opts)
     end
 
     function WindowObj:EditOpenButton() end
+
+    function WindowObj:SetScale(scaleVal)
+        MainScale.Scale = math.clamp(tonumber(scaleVal) or 1, 0.65, 1.35)
+    end
+
+    function WindowObj:SetDraggable(enabled)
+        canDragWin = (enabled == true)
+    end
+
+    function WindowObj:SetToggleKey(keyCode)
+        toggleKey = keyCode
+    end
+
+    function WindowObj:ToggleTransparency(enabled)
+        isTrans = (enabled == true)
+        Main.BackgroundTransparency = isTrans and 0.22 or 0
+    end
+
+    function WindowObj:SetBackgroundImage(assetId)
+        WallpaperImg.Image = tostring(assetId or "")
+    end
+
+    function WindowObj:SetBackgroundImageTransparency(val)
+        WallpaperImg.ImageTransparency = math.clamp(tonumber(val) or 0.65, 0, 1)
+    end
+
+    function WindowObj:SelectTab(target)
+        for i, t in ipairs(self._tabs) do
+            if i == target or string.lower(t.title) == string.lower(tostring(target)) then
+                t.obj:Select()
+                break
+            end
+        end
+    end
+
+    -- Sidebar Group Header & Divider (WindUI Window:Section / Window:Divider)
+    function WindowObj:Section(secOpts)
+        secOpts = secOpts or {}
+        local HeaderRow = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1,
+            ZIndex = 6,
+            Parent = TabList,
+        })
+        local Lbl = Create("TextLabel", {
+            Size = UDim2.new(1, -10, 1, 0),
+            Position = UDim2.fromOffset(6, 2),
+            BackgroundTransparency = 1,
+            Text = string.upper(tostring(secOpts.Title or "SECTION")),
+            TextColor3 = Palette.TextMuted,
+            TextSize = 10,
+            Font = Fonts.Bold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 7,
+            Parent = HeaderRow,
+        })
+        return {
+            SetTitle = function(_, txt)
+                Lbl.Text = string.upper(tostring(txt))
+            end,
+        }
+    end
+
+    function WindowObj:Divider()
+        Create("Frame", {
+            Size = UDim2.new(1, -8, 0, 1),
+            BackgroundColor3 = Palette.StrokeLight,
+            BackgroundTransparency = 0.91,
+            BorderSizePixel = 0,
+            ZIndex = 6,
+            Parent = TabList,
+        })
+    end
+
+    -- Modal Confirmation Dialog (Window:Dialog)
+    function WindowObj:Dialog(dOpts)
+        dOpts = dOpts or {}
+        local oldDialog = Main:FindFirstChild("WolfyModalBackdrop")
+        if oldDialog then oldDialog:Destroy() end
+
+        local Backdrop = Create("TextButton", {
+            Name = "WolfyModalBackdrop",
+            Size = UDim2.fromScale(1, 1),
+            BackgroundColor3 = Color3.fromRGB(5, 5, 8),
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+            Text = "",
+            AutoButtonColor = false,
+            ZIndex = 50,
+            Parent = Main,
+        })
+
+        local Card = Create("Frame", {
+            Size = UDim2.new(0, math.min(310, Main.AbsoluteSize.X - 40), 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            Position = UDim2.fromScale(0.5, 0.5),
+            AnchorPoint = Vector2.new(0.5, 0.5),
+            BackgroundColor3 = Palette.WindowBg,
+            BackgroundTransparency = 0.06,
+            BorderSizePixel = 0,
+            ZIndex = 52,
+            Parent = Backdrop,
+        }, {
+            Create("UICorner", { CornerRadius = UDim.new(0, 12) }),
+            Create("UIStroke", {
+                Color = Palette.StrokeLight,
+                Thickness = 1,
+                Transparency = 0.85,
+            }),
+            Create("UIPadding", {
+                PaddingTop = UDim.new(0, 14),
+                PaddingBottom = UDim.new(0, 14),
+                PaddingLeft = UDim.new(0, 16),
+                PaddingRight = UDim.new(0, 16),
+            }),
+            Create("UIListLayout", { Padding = UDim.new(0, 8) }),
+        })
+
+        Create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Text = tostring(dOpts.Title or "Konfirmasi"),
+            TextColor3 = Palette.TextPrimary,
+            TextSize = 14,
+            Font = Fonts.Bold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            ZIndex = 53,
+            Parent = Card,
+        })
+
+        if dOpts.Content and dOpts.Content ~= "" then
+            Create("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Text = tostring(dOpts.Content),
+                TextColor3 = Palette.TextSecondary,
+                TextSize = 11,
+                Font = Fonts.Regular,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextWrapped = true,
+                ZIndex = 53,
+                Parent = Card,
+            })
+        end
+
+        local BtnRow = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 30),
+            BackgroundTransparency = 1,
+            ZIndex = 53,
+            Parent = Card,
+        }, {
+            Create("UIListLayout", {
+                FillDirection = Enum.FillDirection.Horizontal,
+                HorizontalAlignment = Enum.HorizontalAlignment.Right,
+                VerticalAlignment = Enum.VerticalAlignment.Center,
+                Padding = UDim.new(0, 8),
+            }),
+        })
+
+        local buttons = dOpts.Buttons or {
+            { Title = "OK", Variant = "Primary" },
+        }
+
+        local function closeModal()
+            if Backdrop and Backdrop.Parent then
+                Backdrop:Destroy()
+            end
+        end
+
+        for _, bInfo in ipairs(buttons) do
+            local isPrimary = (bInfo.Variant == "Primary")
+            local B = Create("TextButton", {
+                Size = UDim2.fromOffset(0, 28),
+                AutomaticSize = Enum.AutomaticSize.X,
+                BackgroundColor3 = isPrimary and Palette.AccentPrimary or Palette.CardBg,
+                BackgroundTransparency = isPrimary and 0 or 0.2,
+                BorderSizePixel = 0,
+                Text = tostring(bInfo.Title or "Button"),
+                TextColor3 = isPrimary and Palette.KnobOn or Palette.TextPrimary,
+                TextSize = 11,
+                Font = Fonts.SemiBold,
+                AutoButtonColor = false,
+                ZIndex = 54,
+                Parent = BtnRow,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 7) }),
+                Create("UIPadding", {
+                    PaddingLeft = UDim.new(0, 12),
+                    PaddingRight = UDim.new(0, 12),
+                }),
+            })
+
+            B.MouseButton1Click:Connect(function()
+                closeModal()
+                if bInfo.Callback then
+                    task.spawn(function()
+                        pcall(bInfo.Callback)
+                    end)
+                end
+            end)
+        end
+
+        return { Close = closeModal }
+    end
+
+    if toggleKey then
+        UserInputService.InputBegan:Connect(function(input, gp)
+            if not gp and toggleKey and input.KeyCode == toggleKey then
+                WindowObj:Toggle()
+            end
+        end)
+    end
 
     MinBtn.MouseButton1Click:Connect(function()
         WindowObj:Close()
@@ -864,24 +1325,122 @@ function WolfyUI:CreateWindow(opts)
             Parent = Holder,
         })
 
-        local DLabel
-        if hasDesc then
-            DLabel = Create("TextLabel", {
-                Size = UDim2.new(1, 0, 0, 0),
-                AutomaticSize = Enum.AutomaticSize.Y,
-                BackgroundTransparency = 1,
-                Text = tostring(descText),
-                TextColor3 = Palette.TextSecondary,
-                TextSize = 10,
-                Font = Fonts.Regular,
-                TextXAlignment = Enum.TextXAlignment.Left,
-                TextWrapped = true,
-                ZIndex = 7,
-                Parent = Holder,
-            })
-        end
+        local DLabel = Create("TextLabel", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            Text = tostring(descText or ""),
+            TextColor3 = Palette.TextSecondary,
+            TextSize = 10,
+            Font = Fonts.Regular,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextWrapped = true,
+            Visible = hasDesc,
+            ZIndex = 7,
+            Parent = Holder,
+        })
 
         return TLabel, DLabel
+    end
+
+    -- Common Controls (:Lock, :Unlock, :SetVisible, :SetTitle, :SetDesc, :Destroy)
+    local function AttachCommonControls(rootFrame, titleLbl, descLbl, apiObj)
+        local lockOverlay
+        function apiObj:Lock(reason)
+            if not lockOverlay then
+                lockOverlay = Create("TextButton", {
+                    Name = "LockOverlay",
+                    Size = UDim2.fromScale(1, 1),
+                    BackgroundColor3 = Color3.fromRGB(10, 10, 14),
+                    BackgroundTransparency = 0.28,
+                    BorderSizePixel = 0,
+                    Text = "",
+                    AutoButtonColor = false,
+                    ZIndex = 20,
+                    Parent = rootFrame,
+                }, {
+                    Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                })
+
+                local Badge = Create("Frame", {
+                    Size = UDim2.fromOffset(0, 22),
+                    AutomaticSize = Enum.AutomaticSize.X,
+                    Position = UDim2.fromScale(0.5, 0.5),
+                    AnchorPoint = Vector2.new(0.5, 0.5),
+                    BackgroundColor3 = Palette.PillBg,
+                    BackgroundTransparency = 0.1,
+                    BorderSizePixel = 0,
+                    ZIndex = 21,
+                    Parent = lockOverlay,
+                }, {
+                    Create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+                    Create("UIPadding", {
+                        PaddingLeft = UDim.new(0, 8),
+                        PaddingRight = UDim.new(0, 10),
+                    }),
+                    Create("UIListLayout", {
+                        FillDirection = Enum.FillDirection.Horizontal,
+                        VerticalAlignment = Enum.VerticalAlignment.Center,
+                        Padding = UDim.new(0, 5),
+                    }),
+                })
+
+                local lIcon = BuildIcon("lock", 11, Palette.TextPrimary)
+                lIcon.ZIndex = 22
+                lIcon.Parent = Badge
+
+                Create("TextLabel", {
+                    Name = "ReasonText",
+                    Size = UDim2.fromOffset(0, 16),
+                    AutomaticSize = Enum.AutomaticSize.X,
+                    BackgroundTransparency = 1,
+                    Text = tostring(reason or "Locked"),
+                    TextColor3 = Palette.TextPrimary,
+                    TextSize = 10,
+                    Font = Fonts.SemiBold,
+                    ZIndex = 22,
+                    Parent = Badge,
+                })
+            else
+                lockOverlay.Visible = true
+                local badge = lockOverlay:FindFirstChildOfClass("Frame")
+                local rTxt = badge and badge:FindFirstChild("ReasonText")
+                if rTxt then
+                    rTxt.Text = tostring(reason or "Locked")
+                end
+            end
+        end
+
+        function apiObj:Unlock()
+            if lockOverlay then
+                lockOverlay.Visible = false
+            end
+        end
+
+        function apiObj:SetVisible(vis)
+            rootFrame.Visible = (vis == true)
+        end
+
+        function apiObj:SetTitle(txt)
+            if titleLbl then
+                titleLbl.Text = tostring(txt)
+            end
+        end
+
+        function apiObj:SetDesc(txt)
+            if descLbl then
+                descLbl.Text = tostring(txt or "")
+                descLbl.Visible = (txt ~= nil and txt ~= "")
+            end
+        end
+
+        function apiObj:Destroy()
+            if rootFrame and rootFrame.Parent then
+                rootFrame:Destroy()
+            end
+        end
+
+        return apiObj
     end
 
     -- Element Methods Builder (Shared between Tab & Section)
@@ -893,6 +1452,12 @@ function WolfyUI:CreateWindow(opts)
                 frame = frame,
                 section = parentSection,
             })
+        end
+
+        local function registerFlag(flagName, apiObj)
+            if flagName and flagName ~= "" then
+                WolfyUI.Flags[tostring(flagName)] = apiObj
+            end
         end
 
         function targetObj:Divider()
@@ -912,6 +1477,66 @@ function WolfyUI:CreateWindow(opts)
                 BackgroundTransparency = 1,
                 ZIndex = 6,
                 Parent = containerFrame,
+            })
+        end
+
+        function targetObj:Label(lOpts)
+            if type(lOpts) == "string" then
+                lOpts = { Title = lOpts }
+            end
+            lOpts = lOpts or {}
+            local Lbl = Create("TextLabel", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Text = tostring(lOpts.Title or lOpts.Text or "Label"),
+                TextColor3 = lOpts.Color or Palette.TextSecondary,
+                TextSize = 11,
+                Font = Fonts.Medium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextWrapped = true,
+                ZIndex = 6,
+                Parent = containerFrame,
+            })
+            registerSearch(lOpts.Title or lOpts.Text, "", Lbl)
+            return AttachCommonControls(Lbl, Lbl, nil, {
+                Set = function(_, txt) Lbl.Text = tostring(txt) end,
+                SetValue = function(_, txt) Lbl.Text = tostring(txt) end,
+            })
+        end
+
+        function targetObj:Image(imgOpts)
+            imgOpts = imgOpts or {}
+            local h = tonumber(imgOpts.Height) or 110
+            local Card = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, h),
+                BackgroundColor3 = Palette.CardBg,
+                BackgroundTransparency = 0.34,
+                BorderSizePixel = 0,
+                ClipsDescendants = true,
+                ZIndex = 6,
+                Parent = containerFrame,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.91,
+                }),
+            })
+
+            local Img = Create("ImageLabel", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Image = tostring(imgOpts.Image or ""),
+                ScaleType = imgOpts.ScaleType or Enum.ScaleType.Fit,
+                ZIndex = 7,
+                Parent = Card,
+            })
+
+            return AttachCommonControls(Card, nil, nil, {
+                Set = function(_, id) Img.Image = tostring(id) end,
+                SetValue = function(_, id) Img.Image = tostring(id) end,
             })
         end
 
@@ -972,12 +1597,7 @@ function WolfyUI:CreateWindow(opts)
 
             registerSearch(pOpts.Title, pOpts.Desc, Row)
 
-            return {
-                SetTitle = function(_, txt) TLabel.Text = tostring(txt) end,
-                SetDesc = function(_, txt)
-                    DLabel.Text = tostring(txt)
-                    DLabel.Visible = (txt ~= nil and txt ~= "")
-                end,
+            return AttachCommonControls(Row, TLabel, DLabel, {
                 Set = function(_, a, b)
                     if type(a) == "table" then
                         if a.Title then TLabel.Text = tostring(a.Title) end
@@ -993,7 +1613,7 @@ function WolfyUI:CreateWindow(opts)
                         end
                     end
                 end,
-            }
+            })
         end
 
         function targetObj:Button(bOpts)
@@ -1025,7 +1645,7 @@ function WolfyUI:CreateWindow(opts)
             rIcon.ZIndex = 7
             rIcon.Parent = Btn
 
-            Btn.MouseButton1Click:Connect(function()
+            local function trigger()
                 Tween(Btn, 0.08, { BackgroundColor3 = Palette.CardHover, BackgroundTransparency = 0.22 })
                 task.delay(0.1, function()
                     Tween(Btn, 0.14, { BackgroundColor3 = Palette.CardBg, BackgroundTransparency = 0.34 })
@@ -1036,14 +1656,14 @@ function WolfyUI:CreateWindow(opts)
                         if not ok then warn("[WolfyUI Button]:", err) end
                     end)
                 end
-            end)
+            end
 
+            Btn.MouseButton1Click:Connect(trigger)
             registerSearch(bOpts.Title, bOpts.Desc, Btn)
 
-            return {
-                SetTitle = function(_, txt) TLabel.Text = tostring(txt) end,
-                SetDesc = function(_, txt) if DLabel then DLabel.Text = tostring(txt) end end,
-            }
+            return AttachCommonControls(Btn, TLabel, DLabel, {
+                Fire = trigger,
+            })
         end
 
         function targetObj:Toggle(tOpts)
@@ -1069,7 +1689,7 @@ function WolfyUI:CreateWindow(opts)
                 }),
             })
 
-            CreateElementText(Row, tOpts.Title or "Toggle", tOpts.Desc, 52)
+            local TLabel, DLabel = CreateElementText(Row, tOpts.Title or "Toggle", tOpts.Desc, 52)
 
             local Track = Create("Frame", {
                 Size = UDim2.fromOffset(40, 20),
@@ -1099,8 +1719,11 @@ function WolfyUI:CreateWindow(opts)
                 Create("UICorner", { CornerRadius = UDim.new(1, 0) }),
             })
 
+            local apiObj = { Value = state }
+
             local function setState(newVal, fireCallback)
                 state = newVal == true
+                apiObj.Value = state
                 Tween(Track, 0.15, {
                     BackgroundColor3 = state and Palette.SwitchOn or Palette.SwitchOff,
                 })
@@ -1120,12 +1743,13 @@ function WolfyUI:CreateWindow(opts)
                 setState(not state, true)
             end)
 
-            registerSearch(tOpts.Title, tOpts.Desc, Row)
+            apiObj.Set = function(_, v, fire) setState(v, fire == true) end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return state end
 
-            return {
-                Set = function(_, v) setState(v, false) end,
-                Get = function() return state end,
-            }
+            registerSearch(tOpts.Title, tOpts.Desc, Row)
+            registerFlag(tOpts.Flag, apiObj)
+            return AttachCommonControls(Row, TLabel, DLabel, apiObj)
         end
 
         function targetObj:Input(iOpts)
@@ -1148,7 +1772,7 @@ function WolfyUI:CreateWindow(opts)
                 }),
             })
 
-            CreateElementText(Row, iOpts.Title or "Input", iOpts.Desc, 122)
+            local TLabel, DLabel = CreateElementText(Row, iOpts.Title or "Input", iOpts.Desc, 122)
 
             local BoxHolder = Create("Frame", {
                 Size = UDim2.new(0, 112, 0, 28),
@@ -1183,16 +1807,19 @@ function WolfyUI:CreateWindow(opts)
                 Parent = BoxHolder,
             })
 
+            local apiObj = { Value = tostring(iOpts.Value or "") }
+
             Box.FocusLost:Connect(function()
                 local val = Box.Text
                 if iOpts.Numeric then
                     local num = tonumber(val)
                     if not num then
-                        Box.Text = tostring(iOpts.Value or "0")
+                        Box.Text = tostring(apiObj.Value or iOpts.Value or "0")
                         return
                     end
                     val = tostring(num)
                 end
+                apiObj.Value = val
                 if iOpts.Callback then
                     task.spawn(function()
                         local ok, err = pcall(iOpts.Callback, val)
@@ -1201,12 +1828,19 @@ function WolfyUI:CreateWindow(opts)
                 end
             end)
 
-            registerSearch(iOpts.Title, iOpts.Desc, Row)
+            apiObj.Set = function(_, v, fire)
+                Box.Text = tostring(v)
+                apiObj.Value = tostring(v)
+                if fire and iOpts.Callback then
+                    task.spawn(function() pcall(iOpts.Callback, apiObj.Value) end)
+                end
+            end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return Box.Text end
 
-            return {
-                Set = function(_, v) Box.Text = tostring(v) end,
-                Get = function() return Box.Text end,
-            }
+            registerSearch(iOpts.Title, iOpts.Desc, Row)
+            registerFlag(iOpts.Flag, apiObj)
+            return AttachCommonControls(Row, TLabel, DLabel, apiObj)
         end
 
         function targetObj:Slider(sOpts)
@@ -1214,7 +1848,7 @@ function WolfyUI:CreateWindow(opts)
             local valCfg = sOpts.Value or {}
             local minV = tonumber(valCfg.Min or sOpts.Min) or 0
             local maxV = tonumber(valCfg.Max or sOpts.Max) or 100
-            local curV = tonumber(valCfg.Default or sOpts.Default or minV) or minV
+            local curV = tonumber(valCfg.Default or sOpts.Default or sOpts.Value or minV) or minV
             local step = tonumber(sOpts.Step) or 1
 
             local Row = Create("Frame", {
@@ -1233,7 +1867,7 @@ function WolfyUI:CreateWindow(opts)
                 }),
             })
 
-            Create("TextLabel", {
+            local TLabel = Create("TextLabel", {
                 Size = UDim2.new(1, -70, 0, 18),
                 Position = UDim2.fromOffset(12, 6),
                 BackgroundTransparency = 1,
@@ -1283,9 +1917,12 @@ function WolfyUI:CreateWindow(opts)
                 Create("UICorner", { CornerRadius = UDim.new(1, 0) }),
             })
 
+            local apiObj = { Value = curV }
+
             local function applyValue(v, fire)
                 v = math.clamp(math.floor((v / step) + 0.5) * step, minV, maxV)
                 curV = v
+                apiObj.Value = curV
                 ValTxt.Text = tostring(v)
                 local alpha = math.clamp((v - minV) / math.max(maxV - minV, 0.001), 0, 1)
                 Fill.Size = UDim2.fromScale(alpha, 1)
@@ -1320,12 +1957,13 @@ function WolfyUI:CreateWindow(opts)
                 end
             end)
 
-            registerSearch(sOpts.Title, sOpts.Desc, Row)
+            apiObj.Set = function(_, v, fire) applyValue(tonumber(v) or minV, fire == true) end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return curV end
 
-            return {
-                Set = function(_, v) applyValue(tonumber(v) or minV, false) end,
-                Get = function() return curV end,
-            }
+            registerSearch(sOpts.Title, sOpts.Desc, Row)
+            registerFlag(sOpts.Flag, apiObj)
+            return AttachCommonControls(Row, TLabel, nil, apiObj)
         end
 
         function targetObj:Dropdown(dOpts)
@@ -1334,14 +1972,13 @@ function WolfyUI:CreateWindow(opts)
             local isMulti = dOpts.Multi == true
             local expanded = false
             local hasDesc = dOpts.Desc ~= nil and dOpts.Desc ~= ""
+            local searchFilter = ""
 
             local selectedSingle = not isMulti and (dOpts.Value or values[1] or "None") or nil
             local selectedMap = {}
-            if isMulti then
-                if type(dOpts.Value) == "table" then
-                    for _, v in ipairs(dOpts.Value) do
-                        selectedMap[tostring(v)] = true
-                    end
+            if isMulti and type(dOpts.Value) == "table" then
+                for _, v in ipairs(dOpts.Value) do
+                    selectedMap[tostring(v)] = true
                 end
             end
 
@@ -1396,7 +2033,7 @@ function WolfyUI:CreateWindow(opts)
                 Parent = Wrapper,
             })
 
-            CreateElementText(Header, dOpts.Title or "Dropdown", dOpts.Desc, 128)
+            local TLabel, DLabel = CreateElementText(Header, dOpts.Title or "Dropdown", dOpts.Desc, 128)
 
             local SelectPill = Create("Frame", {
                 Size = UDim2.new(0, 118, 0, 28),
@@ -1436,6 +2073,60 @@ function WolfyUI:CreateWindow(opts)
             DropChevron.ZIndex = 8
             DropChevron.Parent = SelectPill
 
+            -- Search Bar inside Dropdown (Tampil otomatis saat item > 6 atau Search = true)
+            local DropSearchWrap = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 32),
+                BackgroundTransparency = 1,
+                Visible = false,
+                LayoutOrder = 2,
+                ZIndex = 7,
+                Parent = Wrapper,
+            }, {
+                Create("UIPadding", {
+                    PaddingLeft = UDim.new(0, 10),
+                    PaddingRight = UDim.new(0, 10),
+                    PaddingBottom = UDim.new(0, 4),
+                }),
+            })
+
+            local DropSearchBoxFrame = Create("Frame", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundColor3 = Palette.InsetBg,
+                BackgroundTransparency = 0.2,
+                BorderSizePixel = 0,
+                ZIndex = 8,
+                Parent = DropSearchWrap,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.90,
+                }),
+            })
+
+            local dsIcon = BuildIcon("search", 11, Palette.TextMuted)
+            dsIcon.Position = UDim2.new(0, 8, 0.5, 0)
+            dsIcon.AnchorPoint = Vector2.new(0, 0.5)
+            dsIcon.ZIndex = 9
+            dsIcon.Parent = DropSearchBoxFrame
+
+            local DropSearchInput = Create("TextBox", {
+                Size = UDim2.new(1, -26, 1, 0),
+                Position = UDim2.fromOffset(24, 0),
+                BackgroundTransparency = 1,
+                PlaceholderText = "Filter opsi...",
+                PlaceholderColor3 = Palette.TextMuted,
+                Text = "",
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 11,
+                Font = Fonts.Regular,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ClearTextOnFocus = false,
+                ZIndex = 9,
+                Parent = DropSearchBoxFrame,
+            })
+
             local ListScroll = Create("ScrollingFrame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 BackgroundTransparency = 1,
@@ -1445,7 +2136,7 @@ function WolfyUI:CreateWindow(opts)
                 CanvasSize = UDim2.new(0, 0, 0, 0),
                 AutomaticCanvasSize = Enum.AutomaticSize.Y,
                 Visible = false,
-                LayoutOrder = 2,
+                LayoutOrder = 3,
                 ZIndex = 7,
                 Parent = Wrapper,
             }, {
@@ -1457,10 +2148,12 @@ function WolfyUI:CreateWindow(opts)
                 Create("UIListLayout", { Padding = UDim.new(0, 4) }),
             })
 
-            local function updateListHeight()
-                local count = #values
-                local h = math.min(count * 32 + 6, 165)
-                ListScroll.Size = UDim2.new(1, 0, 0, math.max(h, 36))
+            local apiObj = {
+                Value = isMulti and getMultiResult() or selectedSingle,
+            }
+
+            local function shouldShowSearch()
+                return (dOpts.Search == true) or (#values > 6)
             end
 
             local function rebuildItems(newList)
@@ -1468,103 +2161,347 @@ function WolfyUI:CreateWindow(opts)
                 for _, ch in ipairs(ListScroll:GetChildren()) do
                     if ch:IsA("TextButton") then ch:Destroy() end
                 end
+                local visibleCount = 0
+                local q = string.lower(searchFilter)
                 for _, opt in ipairs(values) do
-                    local isSel = isMulti and (selectedMap[tostring(opt)] == true) or (tostring(opt) == tostring(selectedSingle))
-                    local OptBtn = Create("TextButton", {
-                        Size = UDim2.new(1, 0, 0, 28),
-                        BackgroundColor3 = isSel and Color3.fromRGB(46, 46, 56) or Palette.InsetBg,
-                        BackgroundTransparency = isSel and 0.15 or 0.30,
-                        BorderSizePixel = 0,
-                        Text = "",
-                        AutoButtonColor = false,
-                        ZIndex = 8,
-                        Parent = ListScroll,
-                    }, {
-                        Create("UICorner", { CornerRadius = UDim.new(0, 6) }),
-                    })
+                    local optStr = tostring(opt)
+                    if q == "" or string.find(string.lower(optStr), q, 1, true) ~= nil then
+                        visibleCount += 1
+                        local isSel = isMulti and (selectedMap[optStr] == true) or (optStr == tostring(selectedSingle))
+                        local OptBtn = Create("TextButton", {
+                            Size = UDim2.new(1, 0, 0, 28),
+                            BackgroundColor3 = isSel and Color3.fromRGB(46, 46, 56) or Palette.InsetBg,
+                            BackgroundTransparency = isSel and 0.15 or 0.30,
+                            BorderSizePixel = 0,
+                            Text = "",
+                            AutoButtonColor = false,
+                            ZIndex = 8,
+                            Parent = ListScroll,
+                        }, {
+                            Create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+                        })
 
-                    Create("TextLabel", {
-                        Size = UDim2.new(1, -30, 1, 0),
-                        Position = UDim2.fromOffset(10, 0),
-                        BackgroundTransparency = 1,
-                        Text = tostring(opt),
-                        TextColor3 = isSel and Palette.TextPrimary or Palette.TextSecondary,
-                        TextSize = 11,
-                        Font = isSel and Fonts.Medium or Fonts.Regular,
-                        TextXAlignment = Enum.TextXAlignment.Left,
-                        ZIndex = 9,
-                        Parent = OptBtn,
-                    })
+                        Create("TextLabel", {
+                            Size = UDim2.new(1, -30, 1, 0),
+                            Position = UDim2.fromOffset(10, 0),
+                            BackgroundTransparency = 1,
+                            Text = optStr,
+                            TextColor3 = isSel and Palette.TextPrimary or Palette.TextSecondary,
+                            TextSize = 11,
+                            Font = isSel and Fonts.Medium or Fonts.Regular,
+                            TextXAlignment = Enum.TextXAlignment.Left,
+                            ZIndex = 9,
+                            Parent = OptBtn,
+                        })
 
-                    if isSel then
-                        local chk = BuildIcon("check", 11, Palette.TextPrimary)
-                        chk.Position = UDim2.new(1, -20, 0.5, 0)
-                        chk.AnchorPoint = Vector2.new(0, 0.5)
-                        chk.ZIndex = 9
-                        chk.Parent = OptBtn
-                    end
-
-                    OptBtn.MouseButton1Click:Connect(function()
-                        if isMulti then
-                            local k = tostring(opt)
-                            selectedMap[k] = not selectedMap[k]
-                            ValLabel.Text = formatDisplayText()
-                            rebuildItems(values)
-                            if dOpts.Callback then
-                                task.spawn(function()
-                                    local ok, err = pcall(dOpts.Callback, getMultiResult())
-                                    if not ok then warn("[WolfyUI Dropdown]:", err) end
-                                end)
-                            end
-                        else
-                            selectedSingle = opt
-                            ValLabel.Text = tostring(opt)
-                            expanded = false
-                            ListScroll.Visible = false
-                            Tween(DropChevron, 0.15, { Rotation = 0 })
-                            rebuildItems(values)
-                            if dOpts.Callback then
-                                task.spawn(function()
-                                    local ok, err = pcall(dOpts.Callback, opt)
-                                    if not ok then warn("[WolfyUI Dropdown]:", err) end
-                                end)
-                            end
+                        if isSel then
+                            local chk = BuildIcon("check", 11, Palette.TextPrimary)
+                            chk.Position = UDim2.new(1, -20, 0.5, 0)
+                            chk.AnchorPoint = Vector2.new(0, 0.5)
+                            chk.ZIndex = 9
+                            chk.Parent = OptBtn
                         end
-                    end)
+
+                        OptBtn.MouseButton1Click:Connect(function()
+                            if isMulti then
+                                selectedMap[optStr] = not selectedMap[optStr]
+                                ValLabel.Text = formatDisplayText()
+                                apiObj.Value = getMultiResult()
+                                rebuildItems(values)
+                                if dOpts.Callback then
+                                    task.spawn(function()
+                                        local ok, err = pcall(dOpts.Callback, apiObj.Value)
+                                        if not ok then warn("[WolfyUI Dropdown]:", err) end
+                                    end)
+                                end
+                            else
+                                selectedSingle = opt
+                                apiObj.Value = opt
+                                ValLabel.Text = optStr
+                                expanded = false
+                                ListScroll.Visible = false
+                                DropSearchWrap.Visible = false
+                                Tween(DropChevron, 0.15, { Rotation = 0 })
+                                rebuildItems(values)
+                                if dOpts.Callback then
+                                    task.spawn(function()
+                                        local ok, err = pcall(dOpts.Callback, opt)
+                                        if not ok then warn("[WolfyUI Dropdown]:", err) end
+                                    end)
+                                end
+                            end
+                        end)
+                    end
                 end
-                updateListHeight()
+                local h = math.min(visibleCount * 32 + 6, 165)
+                ListScroll.Size = UDim2.new(1, 0, 0, math.max(h, 36))
             end
+
+            DropSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
+                searchFilter = DropSearchInput.Text
+                rebuildItems(values)
+            end)
 
             rebuildItems(values)
 
             Header.MouseButton1Click:Connect(function()
                 expanded = not expanded
                 ListScroll.Visible = expanded
+                DropSearchWrap.Visible = expanded and shouldShowSearch()
                 Tween(DropChevron, 0.15, { Rotation = expanded and 180 or 0 })
             end)
 
-            registerSearch(dOpts.Title, dOpts.Desc, Wrapper)
-
-            return {
-                Set = function(_, v)
-                    if isMulti and type(v) == "table" then
-                        selectedMap = {}
-                        for _, item in ipairs(v) do
-                            selectedMap[tostring(item)] = true
-                        end
-                    else
-                        selectedSingle = v
+            apiObj.Set = function(_, v, fire)
+                if isMulti and type(v) == "table" then
+                    selectedMap = {}
+                    for _, item in ipairs(v) do
+                        selectedMap[tostring(item)] = true
                     end
-                    ValLabel.Text = formatDisplayText()
-                    rebuildItems(values)
-                end,
-                Refresh = function(_, newVals)
-                    rebuildItems(newVals)
-                end,
-                Get = function()
-                    return isMulti and getMultiResult() or selectedSingle
-                end,
+                    apiObj.Value = getMultiResult()
+                else
+                    selectedSingle = v
+                    apiObj.Value = v
+                end
+                ValLabel.Text = formatDisplayText()
+                rebuildItems(values)
+                if fire and dOpts.Callback then
+                    task.spawn(function() pcall(dOpts.Callback, apiObj.Value) end)
+                end
+            end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Refresh = function(_, newVals)
+                searchFilter = ""
+                DropSearchInput.Text = ""
+                rebuildItems(newVals)
+            end
+            apiObj.Get = function()
+                return apiObj.Value
+            end
+
+            registerSearch(dOpts.Title, dOpts.Desc, Wrapper)
+            registerFlag(dOpts.Flag, apiObj)
+            return AttachCommonControls(Wrapper, TLabel, DLabel, apiObj)
+        end
+
+        function targetObj:Colorpicker(cOpts)
+            cOpts = cOpts or {}
+            local currentColor = typeof(cOpts.Default) == "Color3" and cOpts.Default
+                or (typeof(cOpts.Value) == "Color3" and cOpts.Value)
+                or Color3.fromRGB(255, 255, 255)
+            local expanded = false
+            local hasDesc = cOpts.Desc ~= nil and cOpts.Desc ~= ""
+
+            local Wrapper = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = Palette.CardBg,
+                BackgroundTransparency = 0.34,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+                Parent = containerFrame,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.91,
+                }),
+                Create("UIListLayout", { SortOrder = Enum.SortOrder.LayoutOrder }),
+            })
+
+            local Header = Create("TextButton", {
+                Size = UDim2.new(1, 0, 0, hasDesc and 52 or 40),
+                BackgroundTransparency = 1,
+                Text = "",
+                AutoButtonColor = false,
+                LayoutOrder = 1,
+                ZIndex = 7,
+                Parent = Wrapper,
+            })
+
+            local TLabel, DLabel = CreateElementText(Header, cOpts.Title or "Colorpicker", cOpts.Desc, 108)
+
+            local PreviewPill = Create("Frame", {
+                Size = UDim2.new(0, 96, 0, 26),
+                Position = UDim2.new(1, -106, 0.5, 0),
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundColor3 = Palette.InsetBg,
+                BackgroundTransparency = 0.25,
+                BorderSizePixel = 0,
+                ZIndex = 7,
+                Parent = Header,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 7) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.89,
+                }),
+            })
+
+            local SwatchBox = Create("Frame", {
+                Size = UDim2.fromOffset(16, 16),
+                Position = UDim2.new(0, 6, 0.5, 0),
+                AnchorPoint = Vector2.new(0, 0.5),
+                BackgroundColor3 = currentColor,
+                BorderSizePixel = 0,
+                ZIndex = 8,
+                Parent = PreviewPill,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 4) }),
+            })
+
+            local HexLabel = Create("TextLabel", {
+                Size = UDim2.new(1, -28, 1, 0),
+                Position = UDim2.fromOffset(26, 0),
+                BackgroundTransparency = 1,
+                Text = ColorToHex(currentColor),
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 10,
+                Font = Fonts.Medium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 8,
+                Parent = PreviewPill,
+            })
+
+            local PickerPanel = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                Visible = false,
+                LayoutOrder = 2,
+                ZIndex = 7,
+                Parent = Wrapper,
+            }, {
+                Create("UIPadding", {
+                    PaddingLeft = UDim.new(0, 10),
+                    PaddingRight = UDim.new(0, 10),
+                    PaddingBottom = UDim.new(0, 10),
+                }),
+                Create("UIListLayout", { Padding = UDim.new(0, 6) }),
+            })
+
+            local SwatchGrid = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 24),
+                BackgroundTransparency = 1,
+                ZIndex = 8,
+                Parent = PickerPanel,
+            }, {
+                Create("UIListLayout", {
+                    FillDirection = Enum.FillDirection.Horizontal,
+                    VerticalAlignment = Enum.VerticalAlignment.Center,
+                    Padding = UDim.new(0, 5),
+                }),
+            })
+
+            local HexRow = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 26),
+                BackgroundColor3 = Palette.InsetBg,
+                BackgroundTransparency = 0.2,
+                BorderSizePixel = 0,
+                ZIndex = 8,
+                Parent = PickerPanel,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.90,
+                }),
+            })
+
+            local HexInput = Create("TextBox", {
+                Size = UDim2.new(1, -16, 1, 0),
+                Position = UDim2.fromOffset(8, 0),
+                BackgroundTransparency = 1,
+                PlaceholderText = "#FFFFFF atau 255,255,255",
+                PlaceholderColor3 = Palette.TextMuted,
+                Text = ColorToHex(currentColor),
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 11,
+                Font = Fonts.Regular,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ClearTextOnFocus = false,
+                ZIndex = 9,
+                Parent = HexRow,
+            })
+
+            local apiObj = { Value = currentColor }
+
+            local function applyColor(col, fire)
+                currentColor = col
+                apiObj.Value = col
+                SwatchBox.BackgroundColor3 = col
+                local hx = ColorToHex(col)
+                HexLabel.Text = hx
+                HexInput.Text = hx
+                if fire and cOpts.Callback then
+                    task.spawn(function()
+                        local ok, err = pcall(cOpts.Callback, col)
+                        if not ok then warn("[WolfyUI Colorpicker]:", err) end
+                    end)
+                end
+            end
+
+            local presets = {
+                Color3.fromRGB(255, 255, 255),
+                Color3.fromRGB(239, 68, 68),
+                Color3.fromRGB(249, 115, 22),
+                Color3.fromRGB(234, 179, 8),
+                Color3.fromRGB(34, 197, 94),
+                Color3.fromRGB(6, 182, 212),
+                Color3.fromRGB(59, 130, 246),
+                Color3.fromRGB(168, 85, 247),
+                Color3.fromRGB(236, 72, 153),
+                Color3.fromRGB(30, 30, 38),
             }
+
+            for _, pCol in ipairs(presets) do
+                local SBtn = Create("TextButton", {
+                    Size = UDim2.fromOffset(20, 20),
+                    BackgroundColor3 = pCol,
+                    BorderSizePixel = 0,
+                    Text = "",
+                    AutoButtonColor = false,
+                    ZIndex = 9,
+                    Parent = SwatchGrid,
+                }, {
+                    Create("UICorner", { CornerRadius = UDim.new(0, 5) }),
+                    Create("UIStroke", {
+                        Color = Palette.StrokeLight,
+                        Thickness = 1,
+                        Transparency = 0.78,
+                    }),
+                })
+                SBtn.MouseButton1Click:Connect(function()
+                    applyColor(pCol, true)
+                end)
+            end
+
+            HexInput.FocusLost:Connect(function()
+                local parsed = ParseColorInput(HexInput.Text)
+                if parsed then
+                    applyColor(parsed, true)
+                else
+                    HexInput.Text = ColorToHex(currentColor)
+                end
+            end)
+
+            Header.MouseButton1Click:Connect(function()
+                expanded = not expanded
+                PickerPanel.Visible = expanded
+            end)
+
+            apiObj.Set = function(_, col, fire)
+                local parsed = ParseColorInput(col)
+                if parsed then applyColor(parsed, fire == true) end
+            end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return currentColor end
+
+            registerSearch(cOpts.Title, cOpts.Desc, Wrapper)
+            registerFlag(cOpts.Flag, apiObj)
+            return AttachCommonControls(Wrapper, TLabel, DLabel, apiObj)
         end
 
         function targetObj:Keybind(kOpts)
@@ -1590,7 +2527,7 @@ function WolfyUI:CreateWindow(opts)
                 }),
             })
 
-            CreateElementText(Row, kOpts.Title or "Keybind", kOpts.Desc, 84)
+            local TLabel, DLabel = CreateElementText(Row, kOpts.Title or "Keybind", kOpts.Desc, 84)
 
             local KeyBadge = Create("Frame", {
                 Size = UDim2.fromOffset(72, 24),
@@ -1621,6 +2558,8 @@ function WolfyUI:CreateWindow(opts)
                 Parent = KeyBadge,
             })
 
+            local apiObj = { Value = currentKey }
+
             Row.MouseButton1Click:Connect(function()
                 listening = true
                 KeyLbl.Text = "..."
@@ -1630,6 +2569,7 @@ function WolfyUI:CreateWindow(opts)
                 if listening and input.UserInputType == Enum.UserInputType.Keyboard then
                     listening = false
                     currentKey = input.KeyCode.Name
+                    apiObj.Value = currentKey
                     KeyLbl.Text = currentKey
                 elseif not gp and input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == currentKey then
                     if kOpts.Callback then
@@ -1640,7 +2580,17 @@ function WolfyUI:CreateWindow(opts)
                 end
             end)
 
+            apiObj.Set = function(_, k)
+                currentKey = tostring(k)
+                apiObj.Value = currentKey
+                KeyLbl.Text = currentKey
+            end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return currentKey end
+
             registerSearch(kOpts.Title, kOpts.Desc, Row)
+            registerFlag(kOpts.Flag, apiObj)
+            return AttachCommonControls(Row, TLabel, DLabel, apiObj)
         end
     end
 
@@ -1649,6 +2599,7 @@ function WolfyUI:CreateWindow(opts)
     --// =====================================================================
     function WindowObj:Tab(tabOpts)
         tabOpts = tabOpts or {}
+        local tabTitle = tabOpts.Title or "Tab"
         local TabBtn = Create("TextButton", {
             Size = UDim2.new(1, 0, 0, 34),
             BackgroundColor3 = Palette.TabActiveBg,
@@ -1669,7 +2620,6 @@ function WolfyUI:CreateWindow(opts)
             Parent = TabBtn,
         })
 
-        -- Left Active Pill Indicator (Signature WindUI detail)
         local ActiveBar = Create("Frame", {
             Size = UDim2.fromOffset(3, 14),
             Position = UDim2.new(0, 0, 0.5, 0),
@@ -1693,7 +2643,7 @@ function WolfyUI:CreateWindow(opts)
             Size = UDim2.new(1, -36, 1, 0),
             Position = UDim2.fromOffset(32, 0),
             BackgroundTransparency = 1,
-            Text = tabOpts.Title or "Tab",
+            Text = tabTitle,
             TextColor3 = Palette.TextSecondary,
             TextSize = 12,
             Font = Fonts.Medium,
@@ -1752,7 +2702,7 @@ function WolfyUI:CreateWindow(opts)
             TabObj:Select()
         end)
 
-        -- Borderless Collapsible Section (Box = true, BoxBorder = false, Opened = false)
+        -- Borderless Collapsible Section
         function TabObj:Section(secOpts)
             secOpts = secOpts or {}
             local isOpened = secOpts.Opened == true
@@ -1780,7 +2730,7 @@ function WolfyUI:CreateWindow(opts)
                 Parent = SecBox,
             })
 
-            Create("TextLabel", {
+            local SecTitleLbl = Create("TextLabel", {
                 Size = UDim2.new(1, -38, 1, 0),
                 Position = UDim2.fromOffset(12, 0),
                 BackgroundTransparency = 1,
@@ -1839,6 +2789,9 @@ function WolfyUI:CreateWindow(opts)
                     ItemsContainer.Visible = false
                     Tween(SecChevron, 0.15, { Rotation = 0 })
                 end,
+                SetTitle = function(_, txt)
+                    SecTitleLbl.Text = tostring(txt)
+                end,
             }
 
             SecHeader.MouseButton1Click:Connect(function()
@@ -1852,6 +2805,7 @@ function WolfyUI:CreateWindow(opts)
         end
 
         table.insert(WindowObj._tabs, {
+            title = tabTitle,
             obj = TabObj,
             btn = TabBtn,
             stroke = TabStroke,
@@ -1946,7 +2900,6 @@ function WolfyUI:CreateWindow(opts)
                         end)
                         WindowObj:Toggle()
                     else
-                        -- Auto-snap ke tepi kiri/kanan layar
                         local cam = workspace.CurrentCamera
                         local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
                         local absPos = ToggleBtn.AbsolutePosition

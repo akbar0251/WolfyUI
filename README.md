@@ -1,20 +1,20 @@
 # WolfyUI
 
-UI Roblox (Luau) bergaya **WOLFY glass / WindUI** — sidebar ramping + search bar, pill badge di topbar, window glass transparan, floating toggle — tapi **native Roblox murni, tanpa WindUI**.
+UI Library Roblox (Luau) dengan tampilan **Obsidian Glass / WindUI** yang ringan, bersih, dan anti-crash untuk executor mobile (Delta) maupun PC. Dibangun murni menggunakan `Instance` native Roblox tanpa ketergantungan eksternal dan tanpa loop per-frame.
 
-Kenapa dibuat: WindUI di-load lewat `HttpGet` dan berat (ribuan instance + banyak tween), sering bikin crash terutama di HP / executor lemah. WolfyUI cuma satu file (`WOLFY`), tanpa loop per-frame.
+## Cara Pakai
 
-## Cara pakai
-
-File `wolfy.lua` adalah **library**: di-loadstring dia mengembalikan tabel API `WolfyUI`. UI muncul setelah `CreateWindow` dipanggil — tapi kalau file ini di-execute **mentah** (tanpa `CreateWindow` setelahnya), window tes otomatis muncul sendiri frame berikutnya. Pakai `?t=os.time()` di URL supaya tidak ketarik cache GitHub:
+Gunakan parameter `?t=os.time()` agar executor selalu mengambil versi terbaru dari GitHub tanpa tertahan cache:
 
 ```lua
 local WolfyUI = loadstring(game:HttpGet(
     "https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/wolfy.lua?t=" .. tostring(os.time())
 ))()
 
+local ExecutorName = (identifyexecutor and identifyexecutor()) or "Unknown"
+
 local Window = WolfyUI:CreateWindow({
-    Title                       = "WOLFY",   -- ganti nama hub kamu di sini
+    Title                       = "WOLFY",
     Icon                        = "rbxassetid://130824958223452",
     Author                      = "Game Name",
     Transparent                 = true,
@@ -22,98 +22,143 @@ local Window = WolfyUI:CreateWindow({
     BackgroundImageTransparency = 0.65,
     SideBarWidth                = 165,
     HideSearchBar               = false,
-    -- Opsional (default persis template):
-    -- MinSize = Vector2.new(460, 290), MaxSize = Vector2.new(860, 560),
-    -- Resizable = true, ScrollBarEnabled = true, Theme = "Dark",
+    Resizable                   = true,
 })
+
+Window:Tag({ Title = "Premium | v1.0", Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
+Window:Tag({ Title = "Executor: " .. tostring(ExecutorName), Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
 ```
 
-Contoh lengkap yang bisa langsung dijalankan ada di [`example.lua`](example.lua).
+File `wolfy.lua` juga bisa di-execute mentah (tanpa `CreateWindow` setelahnya) — window tes akan muncul otomatis. Kalau script kamu manggil `CreateWindow` sendiri, config kamulah yang dipakai.
 
-## API
+Contoh lengkap seluruh elemen tersedia di [`example.lua`](example.lua).
 
+## API & Komponen
+
+### Tab, Sidebar Group & Section
 ```lua
--- Pill di topbar (manual, sesuai WindUI)
-Window:Tag({ Title = "Premium | v0.1", Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
-Window:Tag({ Title = "Executor: " .. ExecutorName, Color = Color3.fromRGB(45, 45, 52), Radius = 999 })
+local MainGroup = Window:Section({ Title = "Main" })
+local MainTab   = MainGroup:Tab({ Title = "Dashboard", Icon = "home" })
+Window:Divider()
 
--- Tab & section
-local MainTab = Window:Tab({ Title = "Main", Icon = "home" })
 local Sec = MainTab:Section({ Title = "Auto Farm", Opened = true })
+```
 
--- Elemen (Desc = teks kecil di bawah judul, Value = nilai awal)
+### Elemen UI
+```lua
+-- Toggle
 Sec:Toggle({
-    Title = "Auto RideGO", Desc = "Otomatis ambil order penumpang", Value = false,
-    Callback = function(v) end,
+    Title = "Auto RideGO",
+    Desc = "Otomatis ambil order penumpang",
+    Value = false,
+    Flag = "AutoRideGO",
+    Callback = function(state) end,
 })
-Sec:Dropdown({
-    Title = "Pilih Pekerjaan", Desc = "Pilih rute duty",
-    Values = { "RideGO", "Courier", "Barista", "Office" }, Value = "RideGO",
-    Callback = function(val) end,
-})
+
+-- Input (Teks & Numerik)
 Sec:Input({
-    Title = "Fly Height", Desc = "Ketinggian terbang (studs)",
-    Placeholder = "15", Value = "15", Numeric = true,
+    Title = "Fly Height",
+    Desc = "Ketinggian terbang (studs)",
+    Placeholder = "15",
+    Value = "15",
+    Numeric = true,
+    Flag = "FlyHeight",
     Callback = function(val) end,
 })
-Sec:Slider({
-    Title = "Slider", Desc = "Geser / ketik nilai", Width = 160, Step = 1,
-    Value = { Min = 0, Max = 200, Default = 100 },
-    Callback = function(v) end,
+
+-- Dropdown (Single, Multi-Select, & Auto-Search jika > 6 item)
+Sec:Dropdown({
+    Title = "Pilih Pekerjaan",
+    Values = { "RideGO", "Courier", "Barista", "Office", "Police" },
+    Value = "RideGO",
+    Flag = "SelectedJob",
+    Callback = function(val) end,
 })
-Sec:Colorpicker({ Title = "Warna", Default = Color3.fromHex("#30ff6a"), Callback = function(c) end })
-Sec:Keybind({ Title = "Toggle UI", Value = "G", Callback = function(k) end })
-Sec:ProgressBar({ Title = "Loading", Value = { Min = 0, Max = 100, Default = 40 } })
-Sec:Code({ Title = "Contoh", Code = "print('halo')", Height = 48 })
+
+Sec:Dropdown({
+    Title = "Filter Target",
+    Values = { "NPC", "Player", "Vehicle", "Chest" },
+    Value = { "NPC" },
+    Multi = true,
+    Callback = function(selectedList) end,
+})
+
+-- Slider
+Sec:Slider({
+    Title = "WalkSpeed",
+    Step = 1,
+    Value = { Min = 16, Max = 200, Default = 16 },
+    Callback = function(val) end,
+})
+
+-- Colorpicker (Preset Swatch + Ketik Hex / RGB langsung)
+Sec:Colorpicker({
+    Title = "ESP Color",
+    Default = Color3.fromRGB(239, 68, 68),
+    Callback = function(color) end,
+})
+
+-- Keybind
+Sec:Keybind({
+    Title = "Action Key",
+    Value = "G",
+    Callback = function(key) end,
+})
+
+-- Button, Paragraph, ProgressBar, Code, Image, Label, Group
+Sec:Button({ Title = "Execute Action", Callback = function() end })
+Sec:Paragraph({ Title = "Info", Desc = "Keterangan fitur" })
+Sec:ProgressBar({ Title = "Progress", Value = { Min = 0, Max = 100, Default = 50 } })
+Sec:Code({ Title = "Snippet", Code = "print('WOLFY')", Height = 46 })
 Sec:Image({ Image = "rbxassetid://127295801178451", AspectRatio = "16:9", Radius = 9 })
+Sec:Label({ Title = "Status: Ready" })
 Sec:Space({ Columns = 2 })
 Sec:Divider()
-Sec:Button({ Title = "Klik", Callback = function() end })
-Sec:Paragraph({ Title = "Info", Text = "Teks penjelasan" })
 
--- Hierarchy WindUI asli: grup di sidebar -> tab di bawahnya. Elemen juga bisa langsung di Tab.
-local ElementsSection = Window:Section({ Title = "Elements" })
-local DemoTab = ElementsSection:Tab({ Title = "Semua Elemen", Icon = "star" })
-DemoTab:Toggle({ Title = "Toggle langsung di Tab", Callback = function(v) end })
-local Grp = DemoTab:Group({})
-Grp:Button({ Title = "Button di Group", Callback = function() end })
-
--- Notifikasi pojok kanan atas
-WolfyUI:Notify({ Title = "Auto RideGO", Content = "Aktif", Duration = 2 })
-
--- Kontrol window dari code
-Window:Toggle()  -- buka/tutup
-Window:Open()
-Window:Close()
-
--- Persis urutan akhir template:
-Window:EditOpenButton({ Enabled = false }) -- floating toggle custom yang dipakai
-WolfyUI:SetTheme("dark")
-MainTab:Select()
-
--- Method window lain (dari API WindUI): SetTitle, SetAuthor, SetSize,
--- SetBackgroundImage, SetBackgroundImageTransparency, SetBackgroundTransparency,
--- SetUIScale/GetUIScale, SetToTheCenter, SetToggleKey, IsResizable,
--- ToggleFullscreen, OnOpen/OnClose/OnDestroy, SelectTab, Divider (di sidebar), Destroy.
+local Grp = Sec:Group()
+Grp:Button({ Title = "Tombol Kiri", Callback = function() end })
+Grp:Button({ Title = "Tombol Kanan", Callback = function() end })
 ```
 
-Icon tab bisa glyph (`home`, `settings`, `star`, `play`, `bolt`, `user`, `fish`) atau gambar `rbxassetid://...`.
+### Kontrol Elemen, Dialog & Config Manual
+```lua
+-- Lock / Unlock elemen secara dinamis
+local btn = Sec:Button({ Title = "VIP Teleport", Callback = function() end })
+btn:Lock("Level 50+")
+btn:Unlock()
 
-## Fitur UI
+-- Modal Confirmation Dialog
+Window:Dialog({
+    Title = "Konfirmasi",
+    Content = "Lanjutkan tindakan ini?",
+    Buttons = {
+        { Title = "Batal" },
+        { Title = "Ya", Variant = "Primary", Callback = function() end },
+    },
+})
 
-- Window glass transparan (background image `0.65`), bisa di-drag dari topbar, diresize dari pojok kanan bawah (`MinSize 460x290` / `MaxSize 860x560`, bisa dimatikan via `Resizable = false`), tombol minimize
-- Pill topbar manual lewat `Window:Tag` (radius 999, warna bebas)
-- Sidebar 165px dengan search bar yang memfilter elemen (`HideSearchBar` untuk menyembunyikan)
-- Section collapsible (borderless, gaya WindUI)
-- Elemen: Toggle, Slider, Dropdown (string & tabel), Button, Input teks/numerik, Colorpicker, Keybind, Paragraph, ProgressBar, Code (klik buat copy), Image, Space, Divider, Group — elemen-elemen itu bisa dibuat di Section, Group, atau langsung di Tab; semua mendukung `Desc`
-- Floating toggle 44×44: drag untuk pindah, tap untuk buka/tutup window
-- Re-execute script tidak menumpuk GUI lama (GUI sebelumnya di-destroy dulu)
-- Satu loadstring membuat satu window; loadstring ulang untuk reset
+-- Notifikasi Toast
+WolfyUI:Notify({ Title = "WOLFY", Content = "Berhasil dijalankan", Duration = 3 })
 
-## Catatan
+-- Save / Load Config Manual (Tanpa Auto-Save)
+WolfyUI:SaveConfig("WolfyHub", "slot1")
+WolfyUI:LoadConfig("WolfyHub", "slot1")
 
-API dibuat mirip WindUI supaya script yang tadinya pakai WindUI gampang dipindah: cukup ganti URL loadstring-nya. Animasi/resize handle WindUI tidak direplikasi — UI sengaja dibuat seringan mungkin untuk HP dan executor lemah.
+-- Kontrol Window
+Window:Toggle()
+Window:Open()
+Window:Close()
+Window:SetScale(0.9)
+Window:SetDraggable(true)
+Window:SetToTheCenter()
+Window:Destroy()
+```
+
+## Ikon Bawaan (`BuildIcon`)
+
+Mendukung `rbxassetid://...` maupun 40+ ikon vektor presisi tanpa ketergantungan font eksternal:
+`home`, `car`, `user`, `settings`, `zap`, `play`, `shield`, `map`, `eye`, `box`, `info`, `fish`, `anchor`, `sword`, `crosshair`, `skull`, `coins`, `crown`, `flame`, `rocket`, `wrench`, `trash`, `refresh`, `bell`, `lock`, `unlock`, `key`, `terminal`, `palette`, `gamepad`, `star`, `globe`.
 
 ## Lisensi
 
-MIT — bebas dipakai, dimodifikasi, dan dibagikan.
+MIT License — bebas digunakan dan dimodifikasi.

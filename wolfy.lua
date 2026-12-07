@@ -1,6 +1,5 @@
---// =========================================================================
 --// WOLFY UI LIBRARY (100% WindUI Glass Template Replica - Full Suite)
---// Repo: https://raw.githubusercontent.com/akbar0251/WolfyUI/refs/heads/main/wolfy.lua
+--// Repo: https://github.com/akbar0251/WolfyUI
 --// =========================================================================
 local WolfyUI = {
     Flags = {},
@@ -45,6 +44,7 @@ local Fonts = {
     SemiBold = Enum.Font.GothamSemibold,
     Medium   = Enum.Font.GothamMedium,
     Regular  = Enum.Font.Gotham,
+    Mono     = Enum.Font.Code,
 }
 
 local function GetGuiParent()
@@ -85,6 +85,15 @@ local function Tween(obj, duration, props)
     )
     t:Play()
     return t
+end
+
+local function CopyToClipboard(text)
+    local fn = setclipboard or toclipboard or (Clipboard and Clipboard.set)
+    if fn then
+        pcall(fn, tostring(text))
+        return true
+    end
+    return false
 end
 
 local function ColorToHex(c)
@@ -161,7 +170,7 @@ function WolfyUI:SetTheme(name)
 end
 
 --// =========================================================================
---// MANUAL CONFIG SYSTEM (Hanya berjalan jika dipanggil script, tanpa auto-save)
+--// MANUAL CONFIG SYSTEM (Tanpa Auto-Save, Hanya Berjalan Saat Dipanggil)
 --// =========================================================================
 function WolfyUI:SaveConfig(folderName, fileName)
     folderName = tostring(folderName or "WolfyHub")
@@ -557,6 +566,7 @@ end
 --// =========================================================================
 --// CREATE WINDOW (100% WindUI Glass Template Architecture)
 --// =========================================================================
+local _anyCreated = false -- flag mode langsung di bawah: window sudah dibuat script pemanggil?
 function WolfyUI:CreateWindow(opts)
     opts = opts or {}
     local title       = opts.Title or "WOLFY"
@@ -574,6 +584,14 @@ function WolfyUI:CreateWindow(opts)
     local maxSize     = opts.MaxSize or Vector2.new(860, 560)
     local defaultSize = opts.Size or (IsMobile and UDim2.fromOffset(530, 340) or UDim2.fromOffset(620, 440))
     local defaultPos  = IsMobile and UDim2.new(0.5, 14, 0.5, 10) or UDim2.fromScale(0.5, 0.5)
+    local isFullscreen = false
+    local savedSize, savedPos = defaultSize, defaultPos
+
+    local callbacks = {
+        Open = {},
+        Close = {},
+        Destroy = {},
+    }
 
     local guiParent = GetGuiParent()
 
@@ -582,6 +600,7 @@ function WolfyUI:CreateWindow(opts)
         local old = guiParent:FindFirstChild(oldName)
         if old then old:Destroy() end
     end
+    _anyCreated = true
 
     local ScreenGui = Create("ScreenGui", {
         Name = "WolfyStandaloneUI",
@@ -695,7 +714,7 @@ function WolfyUI:CreateWindow(opts)
         }),
     })
 
-    Create("TextLabel", {
+    local TitleLbl = Create("TextLabel", {
         Size = UDim2.fromOffset(0, 17),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
@@ -708,7 +727,7 @@ function WolfyUI:CreateWindow(opts)
         Parent = TitleStack,
     })
 
-    Create("TextLabel", {
+    local AuthorLbl = Create("TextLabel", {
         Size = UDim2.fromOffset(0, 13),
         AutomaticSize = Enum.AutomaticSize.X,
         BackgroundTransparency = 1,
@@ -737,7 +756,7 @@ function WolfyUI:CreateWindow(opts)
         }),
     })
 
-    -- Top-Right Controls: Minimize (—) & Close (×)
+    -- Top-Right Controls: Minimize (—) & Close (x)
     local ControlsHolder = Create("Frame", {
         Size = UDim2.fromOffset(60, 28),
         Position = UDim2.new(1, -70, 0.5, 0),
@@ -792,7 +811,7 @@ function WolfyUI:CreateWindow(opts)
     do
         local dragging, dragStart, startPos
         Topbar.InputBegan:Connect(function(input)
-            if not canDragWin then return end
+            if not canDragWin or isFullscreen then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1
                 or input.UserInputType == Enum.UserInputType.Touch then
                 dragging = true
@@ -801,7 +820,7 @@ function WolfyUI:CreateWindow(opts)
             end
         end)
         UserInputService.InputChanged:Connect(function(input)
-            if dragging and canDragWin and (input.UserInputType == Enum.UserInputType.MouseMovement
+            if dragging and canDragWin and not isFullscreen and (input.UserInputType == Enum.UserInputType.MouseMovement
                 or input.UserInputType == Enum.UserInputType.Touch) then
                 local delta = input.Position - dragStart
                 Main.Position = UDim2.new(
@@ -953,6 +972,7 @@ function WolfyUI:CreateWindow(opts)
 
         local resizing, rStart, sSize = false, nil, nil
         ResizeGrip.InputBegan:Connect(function(input)
+            if isFullscreen then return end
             if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
                 resizing = true
                 rStart = input.Position
@@ -960,7 +980,7 @@ function WolfyUI:CreateWindow(opts)
             end
         end)
         UserInputService.InputChanged:Connect(function(input)
-            if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            if resizing and not isFullscreen and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
                 local d = input.Position - rStart
                 local sc = MainScale.Scale
                 local nx = math.clamp((sSize.X + d.X) / sc, minSize.X, maxSize.X)
@@ -982,14 +1002,34 @@ function WolfyUI:CreateWindow(opts)
         _searchRegistry = {},
     }
 
+    local function fireEvent(list)
+        for _, fn in ipairs(list) do
+            task.spawn(function() pcall(fn) end)
+        end
+    end
+
+    function WindowObj:OnOpen(fn)
+        if type(fn) == "function" then table.insert(callbacks.Open, fn) end
+    end
+
+    function WindowObj:OnClose(fn)
+        if type(fn) == "function" then table.insert(callbacks.Close, fn) end
+    end
+
+    function WindowObj:OnDestroy(fn)
+        if type(fn) == "function" then table.insert(callbacks.Destroy, fn) end
+    end
+
     function WindowObj:Open()
         self.Opened = true
         Main.Visible = true
+        fireEvent(callbacks.Open)
     end
 
     function WindowObj:Close()
         self.Opened = false
         Main.Visible = false
+        fireEvent(callbacks.Close)
     end
 
     function WindowObj:Toggle()
@@ -997,6 +1037,7 @@ function WolfyUI:CreateWindow(opts)
     end
 
     function WindowObj:Destroy()
+        fireEvent(callbacks.Destroy)
         if ScreenGui then ScreenGui:Destroy() end
         local t = guiParent:FindFirstChild("WolfyIconToggle")
         if t then t:Destroy() end
@@ -1004,8 +1045,48 @@ function WolfyUI:CreateWindow(opts)
 
     function WindowObj:EditOpenButton() end
 
+    function WindowObj:SetTitle(txt)
+        TitleLbl.Text = tostring(txt or "")
+    end
+
+    function WindowObj:SetAuthor(txt)
+        AuthorLbl.Text = tostring(txt or "")
+    end
+
+    function WindowObj:SetSize(udim2Size)
+        if typeof(udim2Size) == "UDim2" then
+            Main.Size = udim2Size
+        end
+    end
+
     function WindowObj:SetScale(scaleVal)
         MainScale.Scale = math.clamp(tonumber(scaleVal) or 1, 0.65, 1.35)
+    end
+    WindowObj.SetUIScale = WindowObj.SetScale
+
+    function WindowObj:GetUIScale()
+        return MainScale.Scale
+    end
+
+    function WindowObj:SetToTheCenter()
+        Main.Position = UDim2.fromScale(0.5, 0.5)
+    end
+
+    function WindowObj:IsResizable()
+        return resizable
+    end
+
+    function WindowObj:ToggleFullscreen()
+        isFullscreen = not isFullscreen
+        if isFullscreen then
+            savedSize = Main.Size
+            savedPos = Main.Position
+            Main.Position = UDim2.fromScale(0.5, 0.5)
+            Main.Size = UDim2.new(1, -24, 1, -24)
+        else
+            Main.Size = savedSize
+            Main.Position = savedPos
+        end
     end
 
     function WindowObj:SetDraggable(enabled)
@@ -1028,6 +1109,7 @@ function WolfyUI:CreateWindow(opts)
     function WindowObj:SetBackgroundImageTransparency(val)
         WallpaperImg.ImageTransparency = math.clamp(tonumber(val) or 0.65, 0, 1)
     end
+    WindowObj.SetBackgroundTransparency = WindowObj.SetBackgroundImageTransparency
 
     function WindowObj:SelectTab(target)
         for i, t in ipairs(self._tabs) do
@@ -1038,34 +1120,7 @@ function WolfyUI:CreateWindow(opts)
         end
     end
 
-    -- Sidebar Group Header & Divider (WindUI Window:Section / Window:Divider)
-    function WindowObj:Section(secOpts)
-        secOpts = secOpts or {}
-        local HeaderRow = Create("Frame", {
-            Size = UDim2.new(1, 0, 0, 22),
-            BackgroundTransparency = 1,
-            ZIndex = 6,
-            Parent = TabList,
-        })
-        local Lbl = Create("TextLabel", {
-            Size = UDim2.new(1, -10, 1, 0),
-            Position = UDim2.fromOffset(6, 2),
-            BackgroundTransparency = 1,
-            Text = string.upper(tostring(secOpts.Title or "SECTION")),
-            TextColor3 = Palette.TextMuted,
-            TextSize = 10,
-            Font = Fonts.Bold,
-            TextXAlignment = Enum.TextXAlignment.Left,
-            ZIndex = 7,
-            Parent = HeaderRow,
-        })
-        return {
-            SetTitle = function(_, txt)
-                Lbl.Text = string.upper(tostring(txt))
-            end,
-        }
-    end
-
+    -- Sidebar Divider (Window:Divider)
     function WindowObj:Divider()
         Create("Frame", {
             Size = UDim2.new(1, -8, 0, 1),
@@ -1227,7 +1282,7 @@ function WolfyUI:CreateWindow(opts)
         WindowObj:Close()
     end)
 
-    -- Topbar Pill Tag Method (Radius = 999, Color = RGB(45,45,52), Borderless)
+    -- Topbar Pill Tag Method
     function WindowObj:Tag(tagOpts)
         tagOpts = tagOpts or {}
         local pillColor = tagOpts.Color or Palette.PillBg
@@ -1276,17 +1331,19 @@ function WolfyUI:CreateWindow(opts)
         SearchBox:GetPropertyChangedSignal("Text"):Connect(function()
             local q = string.lower(SearchBox.Text)
             for _, item in ipairs(WindowObj._searchRegistry) do
-                if q == "" then
-                    item.frame.Visible = true
-                    if item.section then
-                        item.section._restoreState()
-                    end
-                else
-                    local match = string.find(item.title, q, 1, true) ~= nil
-                        or string.find(item.desc, q, 1, true) ~= nil
-                    item.frame.Visible = match
-                    if match and item.section then
-                        item.section._forceOpen()
+                if item.frame.Parent then
+                    if q == "" then
+                        item.frame.Visible = true
+                        if item.section then
+                            item.section._restoreState()
+                        end
+                    else
+                        local match = string.find(item.title, q, 1, true) ~= nil
+                            or string.find(item.desc, q, 1, true) ~= nil
+                        item.frame.Visible = match
+                        if match and item.section then
+                            item.section._forceOpen()
+                        end
                     end
                 end
             end
@@ -1433,6 +1490,7 @@ function WolfyUI:CreateWindow(opts)
                 descLbl.Visible = (txt ~= nil and txt ~= "")
             end
         end
+        apiObj.SetText = apiObj.SetDesc
 
         function apiObj:Destroy()
             if rootFrame and rootFrame.Parent then
@@ -1443,7 +1501,7 @@ function WolfyUI:CreateWindow(opts)
         return apiObj
     end
 
-    -- Element Methods Builder (Shared between Tab & Section)
+    -- Element Methods Builder (Shared between Tab, Section, & Group)
     local function AttachElementMethods(targetObj, containerFrame, parentSection)
         local function registerSearch(t, d, frame)
             table.insert(WindowObj._searchRegistry, {
@@ -1471,13 +1529,59 @@ function WolfyUI:CreateWindow(opts)
             })
         end
 
-        function targetObj:Space()
+        function targetObj:Space(sOpts)
+            local cols = type(sOpts) == "table" and tonumber(sOpts.Columns) or 1
             Create("Frame", {
-                Size = UDim2.new(1, 0, 0, 4),
+                Size = UDim2.new(1, 0, 0, math.max(4, cols * 4)),
                 BackgroundTransparency = 1,
                 ZIndex = 6,
                 Parent = containerFrame,
             })
+        end
+
+        function targetObj:Group()
+            local GroupRow = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundTransparency = 1,
+                ZIndex = 6,
+                Parent = containerFrame,
+            }, {
+                Create("UIListLayout", {
+                    FillDirection = Enum.FillDirection.Horizontal,
+                    VerticalAlignment = Enum.VerticalAlignment.Top,
+                    Padding = UDim.new(0, 6),
+                    SortOrder = Enum.SortOrder.LayoutOrder,
+                }),
+            })
+
+            local function layoutChildren()
+                local items = {}
+                for _, ch in ipairs(GroupRow:GetChildren()) do
+                    if ch:IsA("GuiObject") and ch.Visible then
+                        table.insert(items, ch)
+                    end
+                end
+                local count = #items
+                if count > 0 then
+                    local gap = 6
+                    local offsetAdjust = -((count - 1) * gap) / count
+                    for _, item in ipairs(items) do
+                        item.Size = UDim2.new(1 / count, offsetAdjust, item.Size.Y.Scale, item.Size.Y.Offset)
+                    end
+                end
+            end
+
+            GroupRow.ChildAdded:Connect(function()
+                task.defer(layoutChildren)
+            end)
+            GroupRow.ChildRemoved:Connect(function()
+                task.defer(layoutChildren)
+            end)
+
+            local GroupObj = {}
+            AttachElementMethods(GroupObj, GroupRow, parentSection)
+            return GroupObj
         end
 
         function targetObj:Label(lOpts)
@@ -1508,6 +1612,7 @@ function WolfyUI:CreateWindow(opts)
         function targetObj:Image(imgOpts)
             imgOpts = imgOpts or {}
             local h = tonumber(imgOpts.Height) or 110
+            local radius = tonumber(imgOpts.Radius) or 8
             local Card = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, h),
                 BackgroundColor3 = Palette.CardBg,
@@ -1517,7 +1622,7 @@ function WolfyUI:CreateWindow(opts)
                 ZIndex = 6,
                 Parent = containerFrame,
             }, {
-                Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                Create("UICorner", { CornerRadius = UDim.new(0, radius) }),
                 Create("UIStroke", {
                     Color = Palette.StrokeLight,
                     Thickness = 1,
@@ -1525,11 +1630,23 @@ function WolfyUI:CreateWindow(opts)
                 }),
             })
 
+            if type(imgOpts.AspectRatio) == "string" then
+                local w, hr = imgOpts.AspectRatio:match("^(%d+):(%d+)$")
+                if w and hr and tonumber(hr) and tonumber(hr) > 0 then
+                    Card.AutomaticSize = Enum.AutomaticSize.Y
+                    Card.Size = UDim2.new(1, 0, 0, 0)
+                    Create("UIAspectRatioConstraint", {
+                        AspectRatio = tonumber(w) / tonumber(hr),
+                        Parent = Card,
+                    })
+                end
+            end
+
             local Img = Create("ImageLabel", {
                 Size = UDim2.fromScale(1, 1),
                 BackgroundTransparency = 1,
                 Image = tostring(imgOpts.Image or ""),
-                ScaleType = imgOpts.ScaleType or Enum.ScaleType.Fit,
+                ScaleType = imgOpts.ScaleType or Enum.ScaleType.Crop,
                 ZIndex = 7,
                 Parent = Card,
             })
@@ -1542,6 +1659,7 @@ function WolfyUI:CreateWindow(opts)
 
         function targetObj:Paragraph(pOpts)
             pOpts = pOpts or {}
+            local bodyText = pOpts.Desc or pOpts.Text or ""
             local Row = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
@@ -1584,26 +1702,27 @@ function WolfyUI:CreateWindow(opts)
                 Size = UDim2.new(1, 0, 0, 0),
                 AutomaticSize = Enum.AutomaticSize.Y,
                 BackgroundTransparency = 1,
-                Text = pOpts.Desc or "",
+                Text = bodyText,
                 TextColor3 = Palette.TextSecondary,
                 TextSize = 11,
                 Font = Fonts.Regular,
                 TextWrapped = true,
                 TextXAlignment = Enum.TextXAlignment.Left,
-                Visible = (pOpts.Desc ~= nil and pOpts.Desc ~= ""),
+                Visible = (bodyText ~= ""),
                 ZIndex = 7,
                 Parent = Row,
             })
 
-            registerSearch(pOpts.Title, pOpts.Desc, Row)
+            registerSearch(pOpts.Title, bodyText, Row)
 
             return AttachCommonControls(Row, TLabel, DLabel, {
                 Set = function(_, a, b)
                     if type(a) == "table" then
                         if a.Title then TLabel.Text = tostring(a.Title) end
-                        if a.Desc ~= nil then
-                            DLabel.Text = tostring(a.Desc)
-                            DLabel.Visible = (a.Desc ~= "")
+                        local d = a.Desc or a.Text
+                        if d ~= nil then
+                            DLabel.Text = tostring(d)
+                            DLabel.Visible = (d ~= "")
                         end
                     else
                         if a then TLabel.Text = tostring(a) end
@@ -1613,6 +1732,222 @@ function WolfyUI:CreateWindow(opts)
                         end
                     end
                 end,
+            })
+        end
+
+        function targetObj:ProgressBar(pOpts)
+            pOpts = pOpts or {}
+            local valCfg = type(pOpts.Value) == "table" and pOpts.Value or {}
+            local minV = tonumber(valCfg.Min or pOpts.Min) or 0
+            local maxV = tonumber(valCfg.Max or pOpts.Max) or 100
+            if maxV < minV then minV, maxV = maxV, minV end
+            local curV = tonumber(valCfg.Default or pOpts.Default or (type(pOpts.Value) == "number" and pOpts.Value) or minV) or minV
+
+            local Row = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 44),
+                BackgroundColor3 = Palette.CardBg,
+                BackgroundTransparency = 0.34,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+                Parent = containerFrame,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.91,
+                }),
+            })
+
+            local TLabel = Create("TextLabel", {
+                Size = UDim2.new(1, -74, 0, 18),
+                Position = UDim2.fromOffset(12, 6),
+                BackgroundTransparency = 1,
+                Text = tostring(pOpts.Title or "Progress"),
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 12,
+                Font = Fonts.Medium,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 7,
+                Parent = Row,
+            })
+
+            local ValTxt = Create("TextLabel", {
+                Size = UDim2.fromOffset(60, 18),
+                Position = UDim2.new(1, -72, 0, 6),
+                BackgroundTransparency = 1,
+                Text = tostring(curV) .. "/" .. tostring(maxV),
+                TextColor3 = Palette.TextSecondary,
+                TextSize = 11,
+                Font = Fonts.Medium,
+                TextXAlignment = Enum.TextXAlignment.Right,
+                ZIndex = 7,
+                Parent = Row,
+            })
+
+            local Track = Create("Frame", {
+                Size = UDim2.new(1, -24, 0, 5),
+                Position = UDim2.fromOffset(12, 30),
+                BackgroundColor3 = Palette.SwitchOff,
+                BorderSizePixel = 0,
+                ZIndex = 7,
+                Parent = Row,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+            })
+
+            local initAlpha = math.clamp((curV - minV) / math.max(maxV - minV, 0.001), 0, 1)
+            local Fill = Create("Frame", {
+                Size = UDim2.fromScale(initAlpha, 1),
+                BackgroundColor3 = Palette.SwitchOn,
+                BorderSizePixel = 0,
+                ZIndex = 8,
+                Parent = Track,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(1, 0) }),
+            })
+
+            local apiObj = { Value = curV }
+            local function setProg(v)
+                curV = math.clamp(tonumber(v) or minV, minV, maxV)
+                apiObj.Value = curV
+                ValTxt.Text = tostring(curV) .. "/" .. tostring(maxV)
+                local alpha = math.clamp((curV - minV) / math.max(maxV - minV, 0.001), 0, 1)
+                Tween(Fill, 0.15, { Size = UDim2.fromScale(alpha, 1) })
+            end
+
+            apiObj.Set = function(_, v) setProg(v) end
+            apiObj.SetValue = apiObj.Set
+            apiObj.Get = function() return curV end
+
+            registerSearch(pOpts.Title, pOpts.Desc, Row)
+            registerFlag(pOpts.Flag, apiObj)
+            return AttachCommonControls(Row, TLabel, nil, apiObj)
+        end
+
+        function targetObj:Code(cOpts)
+            cOpts = cOpts or {}
+            local codeStr = tostring(cOpts.Code or "")
+            local codeH = tonumber(cOpts.Height) or 52
+
+            local Card = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 0),
+                AutomaticSize = Enum.AutomaticSize.Y,
+                BackgroundColor3 = Palette.CardBg,
+                BackgroundTransparency = 0.34,
+                BorderSizePixel = 0,
+                ZIndex = 6,
+                Parent = containerFrame,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 8) }),
+                Create("UIStroke", {
+                    Color = Palette.StrokeLight,
+                    Thickness = 1,
+                    Transparency = 0.91,
+                }),
+                Create("UIPadding", {
+                    PaddingTop = UDim.new(0, 8),
+                    PaddingBottom = UDim.new(0, 8),
+                    PaddingLeft = UDim.new(0, 10),
+                    PaddingRight = UDim.new(0, 10),
+                }),
+                Create("UIListLayout", { Padding = UDim.new(0, 6) }),
+            })
+
+            local TopRow = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, 18),
+                BackgroundTransparency = 1,
+                ZIndex = 7,
+                Parent = Card,
+            })
+
+            local TLabel = Create("TextLabel", {
+                Size = UDim2.new(1, -55, 1, 0),
+                BackgroundTransparency = 1,
+                Text = tostring(cOpts.Title or "Code"),
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 11,
+                Font = Fonts.SemiBold,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                ZIndex = 8,
+                Parent = TopRow,
+            })
+
+            local CopyBtn = Create("TextButton", {
+                Size = UDim2.fromOffset(48, 18),
+                Position = UDim2.new(1, -48, 0, 0),
+                BackgroundColor3 = Palette.PillBg,
+                BackgroundTransparency = 0.15,
+                BorderSizePixel = 0,
+                Text = "Copy",
+                TextColor3 = Palette.TextPrimary,
+                TextSize = 10,
+                Font = Fonts.Medium,
+                AutoButtonColor = false,
+                ZIndex = 8,
+                Parent = TopRow,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 5) }),
+            })
+
+            local CodeBox = Create("Frame", {
+                Size = UDim2.new(1, 0, 0, codeH),
+                BackgroundColor3 = Palette.InsetBg,
+                BackgroundTransparency = 0.2,
+                BorderSizePixel = 0,
+                ZIndex = 7,
+                Parent = Card,
+            }, {
+                Create("UICorner", { CornerRadius = UDim.new(0, 6) }),
+                Create("UIPadding", {
+                    PaddingTop = UDim.new(0, 6),
+                    PaddingBottom = UDim.new(0, 6),
+                    PaddingLeft = UDim.new(0, 8),
+                    PaddingRight = UDim.new(0, 8),
+                }),
+            })
+
+            local CodeLbl = Create("TextLabel", {
+                Size = UDim2.fromScale(1, 1),
+                BackgroundTransparency = 1,
+                Text = codeStr,
+                TextColor3 = Color3.fromRGB(215, 225, 240),
+                TextSize = 11,
+                Font = Fonts.Mono,
+                TextXAlignment = Enum.TextXAlignment.Left,
+                TextYAlignment = Enum.TextYAlignment.Top,
+                TextWrapped = true,
+                ZIndex = 8,
+                Parent = CodeBox,
+            })
+
+            CopyBtn.MouseButton1Click:Connect(function()
+                CopyToClipboard(codeStr)
+                CopyBtn.Text = "Copied"
+                WolfyUI:Notify({
+                    Title = "Code Copied",
+                    Content = tostring(cOpts.Title or "Snippet") .. " disalin ke clipboard.",
+                    Duration = 2,
+                })
+                task.delay(1.2, function()
+                    if CopyBtn and CopyBtn.Parent then
+                        CopyBtn.Text = "Copy"
+                    end
+                end)
+            end)
+
+            registerSearch(cOpts.Title, codeStr, Card)
+
+            return AttachCommonControls(Card, TLabel, CodeLbl, {
+                Set = function(_, newCode)
+                    codeStr = tostring(newCode)
+                    CodeLbl.Text = codeStr
+                end,
+                SetValue = function(_, newCode)
+                    codeStr = tostring(newCode)
+                    CodeLbl.Text = codeStr
+                end,
+                Get = function() return codeStr end,
             })
         end
 
@@ -1845,11 +2180,13 @@ function WolfyUI:CreateWindow(opts)
 
         function targetObj:Slider(sOpts)
             sOpts = sOpts or {}
-            local valCfg = sOpts.Value or {}
+            local valCfg = type(sOpts.Value) == "table" and sOpts.Value or {}
             local minV = tonumber(valCfg.Min or sOpts.Min) or 0
             local maxV = tonumber(valCfg.Max or sOpts.Max) or 100
-            local curV = tonumber(valCfg.Default or sOpts.Default or sOpts.Value or minV) or minV
+            if maxV < minV then minV, maxV = maxV, minV end
+            local curV = tonumber(valCfg.Default or sOpts.Default or (type(sOpts.Value) == "number" and sOpts.Value) or minV) or minV
             local step = tonumber(sOpts.Step) or 1
+            if step <= 0 then step = 1 end
 
             local Row = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 48),
@@ -2073,7 +2410,6 @@ function WolfyUI:CreateWindow(opts)
             DropChevron.ZIndex = 8
             DropChevron.Parent = SelectPill
 
-            -- Search Bar inside Dropdown (Tampil otomatis saat item > 6 atau Search = true)
             local DropSearchWrap = Create("Frame", {
                 Size = UDim2.new(1, 0, 0, 32),
                 BackgroundTransparency = 1,
@@ -2822,6 +3158,37 @@ function WolfyUI:CreateWindow(opts)
         return TabObj
     end
 
+    -- Sidebar Group Header (Mendukung SidebarSec:Tab(...) seperti WindUI)
+    function WindowObj:Section(secOpts)
+        secOpts = secOpts or {}
+        local HeaderRow = Create("Frame", {
+            Size = UDim2.new(1, 0, 0, 22),
+            BackgroundTransparency = 1,
+            ZIndex = 6,
+            Parent = TabList,
+        })
+        local Lbl = Create("TextLabel", {
+            Size = UDim2.new(1, -10, 1, 0),
+            Position = UDim2.fromOffset(6, 2),
+            BackgroundTransparency = 1,
+            Text = string.upper(tostring(secOpts.Title or "SECTION")),
+            TextColor3 = Palette.TextMuted,
+            TextSize = 10,
+            Font = Fonts.Bold,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            ZIndex = 7,
+            Parent = HeaderRow,
+        })
+        return {
+            SetTitle = function(_, txt)
+                Lbl.Text = string.upper(tostring(txt))
+            end,
+            Tab = function(_, tOpts)
+                return WindowObj:Tab(tOpts)
+            end,
+        }
+    end
+
     --// =====================================================================
     --// CUSTOM DRAGGABLE 44x44 FLOATING TOGGLE ICON (Auto-Snap Edge)
     --// =====================================================================
@@ -2917,5 +3284,18 @@ function WolfyUI:CreateWindow(opts)
 
     return WindowObj
 end
+
+-- Mode LANGSUNG: kalau file ini di-execute mentah (loadstring(raw)() tanpa CreateWindow
+-- setelahnya, misalnya dari shortcut executor), window tes dibuat otomatis frame berikutnya.
+-- Kalau script kamu manggil CreateWindow sendiri, config kamulah yang dipakai (cek _anyCreated).
+task.defer(function()
+    if _anyCreated then return end
+    local Window = WolfyUI:CreateWindow({})
+    local T = Window:Tab({ Title = "Main", Icon = "home" })
+    local S = T:Section({ Title = "Tes", Opened = true })
+    S:Toggle({ Title = "Toggle tes", Callback = function(v) print("[WolfyUI] toggle:", v) end })
+    S:Button({ Title = "Tutup UI", Callback = function() Window:Close() end })
+    print("[WolfyUI] mode langsung aktif: window tes muncul, floating icon buat buka/tutup")
+end)
 
 return WolfyUI
